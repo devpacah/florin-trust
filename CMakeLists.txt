@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FlorinTrust VERSION 0.1.0 LANGUAGES CXX)
+project(FlorinTrust VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,10 +53,12 @@ target_link_libraries(florin-trust PRIVATE webapp warnings)
 
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(florin-tests tests/main.cpp tests/engine_tests.cpp tests/full_game_tests.cpp tests/web_tests.cpp)
+  add_executable(florin-tests tests/main.cpp tests/engine_tests.cpp tests/standard_tests.cpp
+                               tests/full_game_tests.cpp tests/web_tests.cpp)
   target_include_directories(florin-tests SYSTEM PRIVATE third_party/doctest)
   target_link_libraries(florin-tests PRIVATE webapp warnings)
   add_test(NAME engine COMMAND florin-tests --test-suite=engine)
   add_test(NAME full-games COMMAND florin-tests --test-suite=full-games)
+  add_test(NAME balance COMMAND florin-tests --test-suite=balance)
   add_test(NAME web COMMAND florin-tests --test-suite=web)
 endif()

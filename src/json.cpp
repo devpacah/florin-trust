@@ -14,10 +14,14 @@ const char* text(bool value) { return value ? "true" : "false"; }
 const char* text(SquareType type) {
     switch (type) {
         case SquareType::Start: return "start";
-        case SquareType::Corner: return "corner";
+        case SquareType::Rest: return "rest";
         case SquareType::Economy: return "economy";
         case SquareType::Standard: return "standard";
         case SquareType::Luxury: return "luxury";
+        case SquareType::Street: return "street";
+        case SquareType::Gate: return "gate";
+        case SquareType::Utility: return "utility";
+        case SquareType::Tax: return "tax";
     }
     return "";
 }
@@ -37,6 +41,7 @@ const char* category(EventType type) {
     switch (type) {
         case EventType::RoundStarted: return "round";
         case EventType::RentPaid:
+        case EventType::TaxPaid:
         case EventType::StartBonus: return "money";
         case EventType::Bought:
         case EventType::Built: return "property";
@@ -67,13 +72,21 @@ std::string playerJson(const Game& game, int id) {
            ",\"bankrupt\":" + text(player.bankrupt) + "}";
 }
 
-std::string squareJson(const Square& square) {
+std::string squareJson(const Game& game, int index) {
+    const Square& square = game.board()[static_cast<std::size_t>(index)];
     return "{\"name\":" + jsonString(square.name) + ",\"type\":\"" + text(square.type) +
-           "\",\"price\":" + number(square.price) + ",\"housePrice\":" + number(square.housePrice) +
-           ",\"hotelPrice\":" + number(square.hotelPrice) + ",\"rents\":" + array(square.rents, number) +
-           ",\"rent\":" + number(square.rent()) +
+           "\",\"group\":" + number(square.group) + ",\"property\":" + text(square.isProperty()) +
+           ",\"price\":" + number(square.price) + ",\"buildPrice\":" + number(square.buildPrice) +
+           ",\"rents\":" + array(square.rents, number) + ",\"rent\":" + number(game.rent(index)) +
            ",\"owner\":" + (square.owner ? number(*square.owner) : std::string("null")) +
-           ",\"building\":" + number(static_cast<int>(square.building)) + "}";
+           ",\"level\":" + number(square.level) + ",\"hotel\":" + text(square.hasHotel()) + "}";
+}
+
+// 0, 1, 2 ... one for each item.
+std::vector<int> indexes(std::size_t count) {
+    std::vector<int> result(count);
+    std::iota(result.begin(), result.end(), 0);
+    return result;
 }
 
 }  // namespace
@@ -95,18 +108,19 @@ std::string jsonString(const std::string& value) {
     return out + "\"";
 }
 
-std::string gameToJson(const Game& game, long version, std::uint32_t seed, std::size_t maxEvents) {
+std::string gameToJson(const Game& game, long version, std::uint32_t seed, const std::string& mode,
+                       std::size_t maxEvents) {
     const Dice dice = game.lastDice();
-    std::vector<int> ids(game.players().size());
-    std::iota(ids.begin(), ids.end(), 0);
-    std::string out = "{\"version\":" + std::to_string(version) + ",\"code\":" + std::to_string(seed) + ",\"phase\":\"" + text(game.phase()) +
+    const auto player = [&game](int id) { return playerJson(game, id); };
+    const auto square = [&game](int index) { return squareJson(game, index); };
+    std::string out = "{\"version\":" + std::to_string(version) + ",\"code\":" + std::to_string(seed) + ",\"mode\":" + jsonString(mode) + ",\"phase\":\"" + text(game.phase()) +
                       "\",\"round\":" + number(game.round()) + ",\"maxRounds\":" + number(game.maxRounds()) +
                       ",\"current\":" + number(game.currentPlayer()) + ",\"dice\":[" + number(dice.first) + "," +
                       number(dice.second) + "],\"decisionPrice\":" + number(game.decisionPrice()) +
                       ",\"order\":" + array(game.turnOrder(), number) +
                       ",\"winners\":" + array(game.winners(), number) +
-                      ",\"players\":" + array(ids, [&game](int id) { return playerJson(game, id); }) +
-                      ",\"squares\":" + array(game.board(), squareJson) + ",\"events\":[";
+                      ",\"players\":" + array(indexes(game.players().size()), player) +
+                      ",\"squares\":" + array(indexes(game.board().size()), square) + ",\"buildable\":" + array(game.buildable(), number) + ",\"events\":[";
 
     const std::vector<Event>& events = game.events();
     const std::size_t first = events.size() > maxEvents ? events.size() - maxEvents : 0;

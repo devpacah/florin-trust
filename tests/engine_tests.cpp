@@ -19,9 +19,9 @@ TEST_CASE("The quick board has the right squares") {
         }
         REQUIRE(board.size() == 28);
         CHECK(board[0].type == SquareType::Start);
-        CHECK(board[7].type == SquareType::Corner);
-        CHECK(board[14].type == SquareType::Corner);
-        CHECK(board[21].type == SquareType::Corner);
+        CHECK(board[7].type == SquareType::Rest);
+        CHECK(board[14].type == SquareType::Rest);
+        CHECK(board[21].type == SquareType::Rest);
         CHECK(count[SquareType::Economy] == 8);
         CHECK(count[SquareType::Standard] == 10);
         CHECK(count[SquareType::Luxury] == 6);
@@ -29,18 +29,17 @@ TEST_CASE("The quick board has the right squares") {
 }
 
 TEST_CASE("Prices match the original game, with the new rents") {
-    const auto check = [](SquareType type, int price, int building, std::array<int, 3> rents) {
+    const auto check = [](SquareType type, int price, int building, const std::vector<int>& rents) {
         const Square square = makeSquare(type, "X");
         CHECK(square.price == price);
-        CHECK(square.housePrice == building);
-        CHECK(square.hotelPrice == building);
+        CHECK(square.buildPrice == building);
         CHECK(square.rents == rents);
     };
     check(SquareType::Economy, 6, 3, {3, 9, 18});
     check(SquareType::Standard, 10, 5, {5, 15, 30});
     check(SquareType::Luxury, 20, 10, {10, 30, 60});
     CHECK_FALSE(makeSquare(SquareType::Start, "X").isProperty());
-    CHECK_FALSE(makeSquare(SquareType::Corner, "X").isProperty());
+    CHECK_FALSE(makeSquare(SquareType::Rest, "X").isProperty());
 }
 
 TEST_CASE("Random numbers are repeatable and cover the range") {
@@ -163,7 +162,7 @@ TEST_CASE("Buying a property") {
 }
 
 TEST_CASE("Building a house and then a hotel") {
-    for (const Building start : {Building::None, Building::House}) {
+    for (const int start : {0, 1}) {
         Board board = luxuryBoard();
         own(board, 3, 0, start);
         Game game = makeGame(2, board, {1, 2});
@@ -172,14 +171,15 @@ TEST_CASE("Building a house and then a hotel") {
         CHECK(game.decisionPrice() == 10);
         game.decide(true);
         CHECK(game.players()[0].cash == 90);
-        CHECK(game.board()[3].building == (start == Building::None ? Building::House : Building::Hotel));
+        CHECK(game.board()[3].level == start + 1);
+        CHECK(game.board()[3].hasHotel() == (start == 1));
     }
 }
 
 // BUG-03: the old game rolled again on the player's own hotel.
 TEST_CASE("Landing on your own hotel ends the turn") {
     Board board = luxuryBoard();
-    own(board, 3, 0, Building::Hotel);
+    own(board, 3, 0, 2);
     Game game = makeGame(2, board, {1, 2});
     game.roll();
     CHECK(game.phase() == Phase::AwaitRoll);
@@ -188,23 +188,23 @@ TEST_CASE("Landing on your own hotel ends the turn") {
 }
 
 TEST_CASE("Rent goes to the owner") {
-    const auto rentFor = [](Building building) {
+    const auto rentFor = [](int level) {
         Board board = luxuryBoard();
-        own(board, 3, 1, building);
+        own(board, 3, 1, level);
         Game game = makeGame(2, board, {1, 2});
         game.roll();
         CHECK(game.players()[0].cash + game.players()[1].cash == 200);
         return game.players()[1].cash - 100;
     };
-    CHECK(rentFor(Building::None) == 10);
-    CHECK(rentFor(Building::House) == 30);
-    CHECK(rentFor(Building::Hotel) == 60);
+    CHECK(rentFor(0) == 10);
+    CHECK(rentFor(1) == 30);
+    CHECK(rentFor(2) == 60);
 }
 
 // BUG-05: a player with no money left is still playing.
 TEST_CASE("Paying the last florin is not a bankruptcy") {
     Board board = luxuryBoard();
-    own(board, 3, 1, Building::Hotel);
+    own(board, 3, 1, 2);
     Game game = makeGame(2, board, {1, 2}, 60);
     game.roll();
     CHECK(game.players()[0].cash == 0);
@@ -216,15 +216,15 @@ TEST_CASE("Paying the last florin is not a bankruptcy") {
 // BUG-08 and BUG-09.
 TEST_CASE("Bankruptcy pays what is left and frees the properties") {
     Board board = luxuryBoard();
-    own(board, 3, 1, Building::Hotel);
-    own(board, 10, 0, Building::House);
+    own(board, 3, 1, 2);
+    own(board, 10, 0, 1);
     Game game = makeGame(3, board, {1, 2}, 59);
     game.roll();
     CHECK(game.players()[0].bankrupt);
     CHECK(game.players()[0].cash == 0);
     CHECK(game.players()[1].cash == 118);
     CHECK_FALSE(game.board()[10].owner);
-    CHECK(game.board()[10].building == Building::None);
+    CHECK(game.board()[10].level == 0);
     CHECK(countEvents(game, EventType::Moved) == 1);
 
     const auto event = std::find_if(game.events().begin(), game.events().end(),
@@ -239,7 +239,7 @@ TEST_CASE("Nobody is skipped after a bankruptcy") {
         CAPTURE(loser);
         const int owner = loser == 0 ? 1 : 0;
         Board board = luxuryBoard();
-        own(board, 3, owner, Building::Hotel);
+        own(board, 3, owner, 2);
         std::vector<int> rolls;
         for (int player = 0; player < 4; ++player) {
             rolls.push_back(player == loser ? 1 : 3);
@@ -269,7 +269,7 @@ TEST_CASE("The last player standing wins, announced once") {
     for (const int rounds : {2, 50}) {  // with 2, the win falls in the last round
         CAPTURE(rounds);
         Board board = luxuryBoard();
-        own(board, 10, 0, Building::Hotel);
+        own(board, 10, 0, 2);
         Game last = makeGame(2, board, {3, 4, 3, 4, 3, 4, 1, 2}, 59, rounds);
         for (int i = 0; i < 4; ++i) {
             last.roll();
@@ -295,7 +295,7 @@ TEST_CASE("The round limit gives the win to the richest, and allows ties") {
     }
     SUBCASE("single winner") {
         Board board = luxuryBoard();
-        own(board, 3, 1, Building::House);
+        own(board, 3, 1, 1);
         Game game = makeGame(2, board, {1, 2, 3, 4, 2, 2, 3, 4}, 100, 2);
         for (int i = 0; i < 4; ++i) {
             game.roll();
@@ -307,9 +307,9 @@ TEST_CASE("The round limit gives the win to the richest, and allows ties") {
 // BAL-01: property counts, so buying is not a loss.
 TEST_CASE("The final total is cash plus everything paid for property") {
     Board board = luxuryBoard();
-    own(board, 3, 0, Building::None);    // 20
-    own(board, 4, 0, Building::House);   // 30
-    own(board, 5, 0, Building::Hotel);   // 40
+    own(board, 3, 0, 0);    // 20
+    own(board, 4, 0, 1);   // 30
+    own(board, 5, 0, 2);   // 40
     Game game = makeGame(2, board, {3, 4, 3, 4, 3, 4, 3, 4}, 100, 2);
     CHECK(game.score(0) == 190);
     CHECK(game.score(1) == 100);

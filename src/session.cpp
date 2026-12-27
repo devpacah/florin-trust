@@ -24,7 +24,7 @@ std::string checkedName(const std::string& text) {
         }
         length += (byte & 0xC0) != 0x80 ? 1 : 0;
     }
-    if (length > QuickSettings::maxNameLength) {
+    if (length > GameSettings::maxNameLength) {
         throw std::invalid_argument("The name can have at most 16 characters.");
     }
     return name;
@@ -32,28 +32,50 @@ std::string checkedName(const std::string& text) {
 
 }  // namespace
 
-GameConfig quickConfig(const QuickSettings& settings) {
-    if (settings.players < QuickSettings::minPlayers || settings.players > QuickSettings::maxPlayers) {
+CpuStyle cpuStyle(Mode mode, Level level) {
+    const int reserve = mode == Mode::Quick ? 30 : 100;
+    switch (level) {
+        case Level::Easy: return {0, 25};
+        case Level::Normal: return {reserve, 60};
+        case Level::Hard: return {reserve, 100};
+    }
+    return {};
+}
+
+Board makeBoard(Mode mode, Random& random) {
+    return mode == Mode::Quick ? makeQuickBoard(random) : makeStandardBoard();
+}
+
+GameConfig makeConfig(const GameSettings& settings) {
+    if (settings.players < GameSettings::minPlayers || settings.players > GameSettings::maxPlayers) {
         throw std::invalid_argument("The number of players must be between 2 and 6.");
     }
     GameConfig config;
     config.maxRounds = settings.rounds;
+    if (settings.mode == Mode::Standard) {
+        config.startingCash = 1500;
+        config.startBonus = 200;
+        config.seatBonus = 0;
+        config.buildOnLanding = false;
+    }
     if (settings.withHuman) {
         config.players.push_back({checkedName(settings.name), true});
     }
     for (int i = 1; static_cast<int>(config.players.size()) < settings.players; ++i) {
-        config.players.push_back({"CPU " + std::to_string(i), false});
+        config.players.push_back({"CPU " + std::to_string(i), false, cpuStyle(settings.mode, settings.level)});
     }
     return config;
 }
 
-void Session::start(const GameConfig& config, std::uint32_t seed) {
+void Session::start(const GameSettings& settings, std::uint32_t seed) {
+    const GameConfig config = makeConfig(settings);
     auto random = std::make_unique<SeededRandom>(seed);
-    Board board = makeQuickBoard(*random);
+    Board board = makeBoard(settings.mode, *random);
     game_ = std::make_unique<Game>(config, std::move(board), std::move(random));
     seed_ = seed;
+    mode_ = settings.mode;
     ++version_;
-    logger_.startGame("Quick game, " + std::to_string(config.maxRounds) + " rounds, game code " + std::to_string(seed));
+    logger_.startGame(std::string(mode_ == Mode::Quick ? "Quick" : "Standard") + " game, " + std::to_string(config.maxRounds) + " rounds, game code " + std::to_string(seed));
     logger_.write(*game_);
 }
 
@@ -67,7 +89,7 @@ void Session::apply(const std::function<void(Game&)>& move) {
 }
 
 std::string Session::json() const {
-    return game_ ? gameToJson(*game_, version_, seed_) : std::string("{\"phase\":\"none\"}");
+    return game_ ? gameToJson(*game_, version_, seed_, mode_ == Mode::Quick ? "quick" : "standard") : std::string("{\"phase\":\"none\"}");
 }
 
 }  // namespace florin

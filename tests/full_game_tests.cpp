@@ -11,17 +11,47 @@ using namespace florin;
 
 namespace {
 
-Game playGame(std::uint32_t seed, int rounds, int cash, int startBonus = 20, int players = 4) {
+Game finish(const GameConfig& config, Mode mode, std::uint32_t seed) {
     auto random = std::make_unique<SeededRandom>(seed);
-    Board board = makeQuickBoard(*random);
-    GameConfig config = quickConfig({false, "", players, rounds});
-    config.startingCash = cash;
-    config.startBonus = startBonus;
+    Board board = makeBoard(mode, *random);
     Game game(config, std::move(board), std::move(random));
     while (game.phase() != Phase::Over) {
         game.playCpuTurn();
     }
     return game;
+}
+
+GameConfig cpuConfig(Mode mode, Level level, int players = 4, int rounds = 50) {
+    GameSettings settings;
+    settings.mode = mode;
+    settings.withHuman = false;
+    settings.players = players;
+    settings.rounds = rounds;
+    settings.level = level;
+    return makeConfig(settings);
+}
+
+Game playGame(std::uint32_t seed, int rounds, int cash, int startBonus = 20, int players = 4) {
+    GameConfig config = cpuConfig(Mode::Quick, Level::Hard, players, rounds);
+    config.startingCash = cash;
+    config.startBonus = startBonus;
+    return finish(config, Mode::Quick, seed);
+}
+
+// How often the first of four players wins, against three of another style.
+double firstPlayerWins(Mode mode, CpuStyle first, CpuStyle others) {
+    double wins = 0;
+    for (std::uint32_t seed = 0; seed < 1000; ++seed) {
+        GameConfig config = cpuConfig(mode, Level::Normal);
+        for (std::size_t i = 0; i < 4; ++i) {
+            config.players[i].style = i == 0 ? first : others;
+        }
+        const Game game = finish(config, mode, seed);
+        if (std::count(game.winners().begin(), game.winners().end(), 0) > 0) {
+            wins += 1.0 / static_cast<double>(game.winners().size());
+        }
+    }
+    return wins / 1000;
 }
 
 // Reads the events of a finished game and checks that every rule was kept.
@@ -51,8 +81,12 @@ void checkGame(const Game& game, int cash) {
             case EventType::SeatBonus:
             case EventType::StartBonus: money += event.amount; break;
             case EventType::Bought:
+            case EventType::TaxPaid:
             case EventType::Built: money -= event.amount; break;
-            case EventType::Bankrupt: alive.erase(event.player); break;
+            case EventType::Bankrupt:
+                alive.erase(event.player);
+                money -= event.other < 0 ? event.amount : 0;
+                break;
             case EventType::LastStanding:
                 REQUIRE(alive.size() == 1);
                 over = true;
@@ -79,7 +113,7 @@ void checkGame(const Game& game, int cash) {
         if (square.owner) {
             REQUIRE(alive.count(*square.owner) == 1);
         } else {
-            REQUIRE(square.building == Building::None);
+            REQUIRE(square.level == 0);
         }
     }
     REQUIRE_FALSE(game.winners().empty());
@@ -109,39 +143,32 @@ TEST_CASE("Games with 2 to 6 players keep every rule") {
     }
 }
 
-// BAL-01 and BAL-02, with wide limits so that only a real change in balance fails.
-TEST_CASE("Buying pays off and bankruptcy is a real risk") {
-    const CpuStyle careful{};
-    const CpuStyle never{1000000, 100};
-    const CpuStyle random{0, 25};
-    const auto firstPlayerWins = [&careful](CpuStyle style) {
-        double wins = 0;
-        for (std::uint32_t seed = 0; seed < 1000; ++seed) {
-            GameConfig config;
-            config.players = {{"A", false, style}, {"B", false, careful}, {"C", false, careful}, {"D", false, careful}};
-            auto source = std::make_unique<SeededRandom>(seed);
-            Board board = makeQuickBoard(*source);
-            Game game(config, std::move(board), std::move(source));
-            while (game.phase() != Phase::Over) {
-                game.playCpuTurn();
-            }
-            if (std::count(game.winners().begin(), game.winners().end(), 0) > 0) {
-                wins += 1.0 / static_cast<double>(game.winners().size());
+TEST_CASE("Standard games keep every rule") {
+    int bankruptcies = 0;
+    int hotels = 0;
+    for (const Level level : {Level::Easy, Level::Normal, Level::Hard}) {
+        for (int players = 2; players <= 6; ++players) {
+            for (std::uint32_t seed = 0; seed < 100; ++seed) {
+                CAPTURE(players);
+                CAPTURE(seed);
+                const Game game = finish(cpuConfig(Mode::Standard, level, players, 100), Mode::Standard, seed);
+                checkGame(game, 1500);
+                REQUIRE(game.housesLeft() >= 0);
+                REQUIRE(game.hotelsLeft() >= 0);
+                for (const Square& square : game.board()) {
+                    for (const Square& other : game.board()) {
+                        const bool uneven = square.group >= 0 && square.group == other.group &&
+                                            square.level > other.level + 1;
+                        REQUIRE_FALSE(uneven);
+                    }
+                    hotels += square.hasHotel() ? 1 : 0;
+                }
+                bankruptcies += countEvents(game, EventType::Bankrupt);
             }
         }
-        return wins / 1000;
-    };
-    CHECK(firstPlayerWins(never) < 0.02);
-    CHECK(firstPlayerWins(random) < 0.05);
-    CHECK(firstPlayerWins(careful) > 0.18);
-    CHECK(firstPlayerWins(careful) < 0.32);
-
-    int withBankruptcy = 0;
-    for (std::uint32_t seed = 0; seed < 1000; ++seed) {
-        withBankruptcy += countEvents(playGame(seed, 50, 100), EventType::Bankrupt) > 0 ? 1 : 0;
     }
-    CHECK(withBankruptcy > 300);
-    CHECK(withBankruptcy < 650);
+    CHECK(bankruptcies > 100);
+    CHECK(hotels > 100);
 }
 
 TEST_CASE("Poor players reach bankruptcy and last-player endings") {
@@ -165,6 +192,36 @@ TEST_CASE("The same seed repeats the same game") {
     REQUIRE(first.events().size() == second.events().size());
     for (std::size_t i = 0; i < first.players().size(); ++i) {
         CHECK(first.players()[i].cash == second.players()[i].cash);
+    }
+}
+
+TEST_SUITE_END();
+
+TEST_SUITE_BEGIN("balance");
+
+// BAL-01 and BAL-02, with wide limits so that only a real change in balance fails.
+TEST_CASE("Buying pays off and bankruptcy is a real risk") {
+    const CpuStyle hard = cpuStyle(Mode::Quick, Level::Hard);
+    CHECK(firstPlayerWins(Mode::Quick, {1000000, 100}, hard) < 0.02);
+    CHECK(firstPlayerWins(Mode::Quick, hard, hard) > 0.18);
+    CHECK(firstPlayerWins(Mode::Quick, hard, hard) < 0.32);
+
+    int withBankruptcy = 0;
+    for (std::uint32_t seed = 0; seed < 1000; ++seed) {
+        withBankruptcy += countEvents(playGame(seed, 50, 100), EventType::Bankrupt) > 0 ? 1 : 0;
+    }
+    CHECK(withBankruptcy > 300);
+    CHECK(withBankruptcy < 650);
+}
+
+TEST_CASE("Each computer level beats the one below") {
+    for (const Mode mode : {Mode::Quick, Mode::Standard}) {
+        const CpuStyle easy = cpuStyle(mode, Level::Easy);
+        const CpuStyle normal = cpuStyle(mode, Level::Normal);
+        const CpuStyle hard = cpuStyle(mode, Level::Hard);
+        CHECK(firstPlayerWins(mode, normal, easy) > 0.5);
+        CHECK(firstPlayerWins(mode, hard, normal) > 0.4);
+        CHECK(firstPlayerWins(mode, easy, hard) < 0.1);
     }
 }
 

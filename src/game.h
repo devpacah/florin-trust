@@ -31,6 +31,11 @@ struct GameConfig {
     int maxRounds = 50;
     int startingCash = 100;
     int startBonus = 20;  // paid when passing or landing on the start
+    // Quick: build by landing on your own property again. Otherwise the standard
+    // rules apply: own the whole group, build evenly, and only before rolling.
+    bool buildOnLanding = true;
+    int houses = 32;  // buildings the bank has, with the standard rules
+    int hotels = 12;
     int seatBonus = 20;   // extra starting cash for each place later in the turn order
 };
 
@@ -56,6 +61,7 @@ enum class EventType {
     Moved,
     StartBonus,
     RentPaid,
+    TaxPaid,
     Bought,
     Built,
     Declined,
@@ -73,7 +79,8 @@ struct Event {
     int square = -1;
     int amount = 0;  // money moved, or the round number
     int due = 0;     // money owed, for a bankruptcy
-    int other = -1;  // the player who receives the money
+    int other = -1;  // the player who receives the money, or -1 for the bank
+    bool hotel = false;
     Dice dice{};
 };
 
@@ -88,6 +95,7 @@ public:
     // Moves. Each throws std::logic_error if it is not allowed right now.
     void roll();
     void decide(bool accept);
+    void build(int square);  // standard rules, before rolling
     void playCpuTurn();
 
     Phase phase() const { return phase_; }
@@ -105,6 +113,13 @@ public:
     int decisionPrice() const;
     // Cash plus everything paid for the properties and buildings still owned.
     int score(int player) const;
+    bool ownsGroup(int player, int group) const;
+    // Rent for a square right now. For a utility, the dice are multiplied by this.
+    int rent(int square) const;
+    // Squares where the current player may build before rolling.
+    std::vector<int> buildable() const;
+    int housesLeft() const;
+    int hotelsLeft() const;
 
 private:
     Player& at(int player) { return players_[static_cast<std::size_t>(player)]; }
@@ -115,11 +130,14 @@ private:
     Dice rollDice();
     std::vector<int> rollForOrder(const std::vector<int>& group);
     void resolveSquare();
-    void payRent(Square& square);
+    void payRent(const Square& square);
+    void pay(int due, int creditor);
     void goBankrupt(int creditor, int due);
     void offer(int price, Phase next);
     void finishTurn();
-    bool cpuAccepts();
+    int groupCount(int player, int group) const;
+    bool cpuCanSpend(int price);
+    void cpuBuild();
     int activePlayers() const;
     void finishGame(EventType reason);
     void add(Event event) { events_.push_back(event); }

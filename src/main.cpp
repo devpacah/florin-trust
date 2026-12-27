@@ -27,6 +27,8 @@ struct Options {
     int simulate = 0;
     int rounds = 50;
     int players = 4;
+    florin::Mode mode = florin::Mode::Quick;
+    florin::Level level = florin::Level::Normal;
 };
 
 void printHelp() {
@@ -39,6 +41,8 @@ void printHelp() {
                  "  --simulate N    play N computer-only games without the page and print a summary\n"
                  "  --rounds N      rounds per simulated game, 2 to 1000 (default: 50)\n"
                  "  --players N     players per simulated game, 2 to 6 (default: 4)\n"
+                 "  --standard      simulate the Standard board instead of the Quick one\n"
+                 "  --level NAME    computer level when simulating: easy, normal or hard\n"
                  "  --help          show this text\n";
 }
 
@@ -79,8 +83,18 @@ Options parse(int argc, char* argv[]) {
             options.rounds = numberFor(option, value(), florin::GameConfig::minRounds,
                                        florin::GameConfig::maxRoundsAllowed);
         } else if (option == "--players") {
-            options.players = numberFor(option, value(), florin::QuickSettings::minPlayers,
-                                        florin::QuickSettings::maxPlayers);
+            options.players = numberFor(option, value(), florin::GameSettings::minPlayers,
+                                        florin::GameSettings::maxPlayers);
+        } else if (option == "--standard") {
+            options.mode = florin::Mode::Standard;
+        } else if (option == "--level") {
+            const std::string level = value();
+            if (level != "easy" && level != "normal" && level != "hard") {
+                throw std::invalid_argument("The level must be easy, normal or hard.");
+            }
+            options.level = level == "easy"   ? florin::Level::Easy
+                            : level == "hard" ? florin::Level::Hard
+                                              : florin::Level::Normal;
         } else {
             throw std::invalid_argument("Unknown option: " + option);
         }
@@ -90,14 +104,19 @@ Options parse(int argc, char* argv[]) {
 
 void simulate(const Options& options) {
     const std::uint32_t firstSeed = options.seed ? *options.seed : std::random_device{}();
-    const florin::GameConfig config = florin::quickConfig({false, "", options.players, options.rounds});
+    florin::GameSettings settings;
+    settings.mode = options.mode;
+    settings.withHuman = false;
+    settings.players = options.players;
+    settings.rounds = options.rounds;
+    settings.level = options.level;
     int withBankruptcy = 0;
     int lastStanding = 0;
     double winningScore = 0;
-    std::vector<double> winsBySeat(config.players.size());
+    std::vector<double> winsBySeat(static_cast<std::size_t>(options.players));
     for (int i = 0; i < options.simulate; ++i) {
         florin::Session session{florin::Logger{}};
-        session.start(config, firstSeed + static_cast<std::uint32_t>(i));
+        session.start(settings, firstSeed + static_cast<std::uint32_t>(i));
         while (session.game().phase() != florin::Phase::Over) {
             session.apply([](florin::Game& game) { game.playCpuTurn(); });
         }

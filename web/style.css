@@ -57,7 +57,8 @@ main { display: flex; gap: 1.25rem; padding: 0 1.25rem 1.25rem; align-items: fle
   min-width: 34rem;
   aspect-ratio: 1;
   display: grid;
-  grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr));
+  --side: 8;
+  grid-template: repeat(var(--side), minmax(0, 1fr)) / repeat(var(--side), minmax(0, 1fr));
   gap: 3px;
 }
 .square {
@@ -82,8 +83,25 @@ main { display: flex; gap: 1.25rem; padding: 0 1.25rem 1.25rem; align-items: fle
 .luxury .strip { background: var(--luxury); }
 .square .label { padding: 3px 5px 0; display: flex; justify-content: space-between; gap: 4px; }
 .square .label b { font-weight: 600; }
-.square.corner, .square.start { background: #cfdad4; }
+.g0 .strip { background: #7b5136; }
+.g1 .strip { background: #5fa3bd; }
+.g2 .strip { background: #b5487f; }
+.g3 .strip { background: #cf7420; }
+.g4 .strip { background: #b32d2d; }
+.g5 .strip { background: #c9a512; }
+.g6 .strip { background: #2f7d43; }
+.g7 .strip { background: #2b3f86; }
+.g8 .strip, .g9 .strip { background: #6d787c; }
+.square.rest, .square.start { background: #cfdad4; }
 .square.start { background: var(--green); color: #fff; }
+.square.can-build { outline: 2px dashed var(--green); outline-offset: -4px; }
+.board.large { --side: 11; gap: 2px; }
+.large .square { font-size: .6875rem; }
+.large .strip { height: 11px; }
+.large .label { flex-direction: column; gap: 0; padding: 2px 3px 0; overflow-wrap: anywhere; }
+.large .house { width: 7px; height: 7px; }
+.large .tokens { position: absolute; right: 0; bottom: 0; padding: 0 2px 6px; gap: 1px; flex-wrap: wrap-reverse; justify-content: flex-end; }
+.large .token { width: 1rem; height: 1rem; font-size: .625rem; }
 .square.owned { box-shadow: inset 0 -5px 0 var(--owner); }
 .square.here { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); z-index: 1; }
 .square.owned.here { box-shadow: inset 0 -5px 0 var(--owner), 0 0 0 2px var(--ink); }
@@ -107,7 +125,9 @@ main { display: flex; gap: 1.25rem; padding: 0 1.25rem 1.25rem; align-items: fle
 .p4 { --owner: var(--p4); } .p5 { --owner: var(--p5); }
 
 .centre {
-  grid-area: 2 / 2 / 8 / 8;
+  grid-area: 2 / 2 / -2 / -2;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -121,7 +141,7 @@ main { display: flex; gap: 1.25rem; padding: 0 1.25rem 1.25rem; align-items: fle
 .pip { width: .6rem; height: .6rem; border-radius: 50%; background: var(--ink); }
 .message { margin: 0; font-size: 1.125rem; max-width: 32ch; min-height: 3em; text-wrap: balance; }
 .actions { display: flex; gap: .6rem; min-height: 2.75rem; justify-content: center; flex-wrap: wrap; }
-.card { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: .75rem 1rem; text-align: left; font-size: .9rem; min-width: 15rem; }
+.card { max-height: 100%; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: .75rem 1rem; text-align: left; font-size: .9rem; min-width: 15rem; }
 .card h3 { margin: 0 0 .35rem; font-size: 1rem; }
 .card dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: .1rem 1.5rem; }
 .card dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
@@ -142,6 +162,8 @@ aside { width: 19rem; flex: none; display: flex; flex-direction: column; gap: 1r
 
 dialog { border: 1px solid var(--line); border-radius: 12px; padding: 1.5rem; background: var(--paper); color: var(--ink); width: min(34rem, calc(100vw - 2rem)); }
 dialog::backdrop { background: rgb(19 68 55 / .45); }
+dialog { max-height: calc(100vh - 2rem); overflow-y: auto; }
+summary { font-weight: 600; cursor: pointer; padding: .4rem 0; }
 dialog h2 { font-size: 1.5rem; margin-bottom: 1rem; }
 fieldset { border: 0; padding: 0; margin: 0 0 1rem; display: grid; gap: .5rem; }
 legend { padding: 0; margin-bottom: .35rem; color: var(--muted); }
@@ -178,5 +200,9 @@ th:first-child { text-align: left; }
   .pip { width: .4rem; height: .4rem; }
   .message { font-size: .875rem; }
   .card { min-width: 0; font-size: .75rem; padding: .4rem .6rem; }
+  /* Too small for names here: select a square to read it. */
+  .large .property .label, .large .rest .label, .large .tax .label { display: none; }
+  .large .token { width: .8rem; height: .8rem; }
 }
 .goodbye { padding: 3rem; text-align: center; font-size: 1.125rem; }
+.card button { margin-top: .5rem; width: 100%; }

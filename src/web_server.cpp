@@ -113,6 +113,14 @@ void WebServer::Impl::addRoutes() {
         }
         game.decide(choice == "yes");
     });
+    addMove("/api/build", [requireHuman](const httplib::Request& request, Game& game) {
+        requireHuman(game);
+        const auto square = parseNumber<int>(request.get_param_value("square"));
+        if (!square) {
+            throw std::invalid_argument("Choose a square to build on.");
+        }
+        game.build(*square);
+    });
     addMove("/api/cpu", [](const httplib::Request&, Game& game) { game.playCpuTurn(); });
 }
 
@@ -147,6 +155,12 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
         sendError(response, 400, "Choose a game type and whole numbers of players and rounds.");
         return;
     }
+    const std::string board = request.get_param_value("board");
+    const std::string level = request.get_param_value("level");
+    if ((board != "quick" && board != "standard") || (level != "easy" && level != "normal" && level != "hard")) {
+        sendError(response, 400, "Choose a board and a computer level.");
+        return;
+    }
     // A game code repeats an earlier board and its dice.
     const std::string codeText = request.get_param_value("code");
     const auto code = codeText.empty() ? std::optional<std::uint32_t>(seed ? *seed : std::random_device{}())
@@ -156,7 +170,14 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
         return;
     }
     try {
-        session.start(quickConfig({mode == "play", request.get_param_value("name"), *players, *rounds}), *code);
+        GameSettings settings;
+        settings.mode = board == "standard" ? Mode::Standard : Mode::Quick;
+        settings.withHuman = mode == "play";
+        settings.name = request.get_param_value("name");
+        settings.players = *players;
+        settings.rounds = *rounds;
+        settings.level = level == "easy" ? Level::Easy : level == "hard" ? Level::Hard : Level::Normal;
+        session.start(settings, *code);
         sendJson(response, 200, session.json());
     } catch (const std::invalid_argument& error) {
         sendError(response, 400, error.what());

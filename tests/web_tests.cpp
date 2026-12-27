@@ -64,7 +64,7 @@ TEST_CASE("The page and its files are served") {
 TEST_CASE("Requests from other sites are refused") {
     Running app;
     httplib::Client client("127.0.0.1", app.port);
-    const auto noHeader = client.Post("/api/new", httplib::Params{{"mode", "play"}, {"players", "4"}, {"rounds", "10"}});
+    const auto noHeader = client.Post("/api/new", httplib::Params{{"mode", "play"}, {"players", "4"}, {"board", "quick"}, {"level", "normal"}, {"rounds", "10"}});
     REQUIRE(noHeader);
     CHECK(noHeader->status == 403);
     const auto otherHost = client.Get("/api/state", httplib::Headers{{"Host", "example.com"}});
@@ -77,12 +77,12 @@ TEST_CASE("The number of rounds must be a whole number from 2 to 1000") {
     Running app;
     for (const char* rounds : {"", "1", "1001", "-5", "2.9", "3abc", "3 9", "99999999999"}) {
         CAPTURE(rounds);
-        const auto response = app.post("/api/new", {{"mode", "play"}, {"players", "4"}, {"rounds", rounds}});
+        const auto response = app.post("/api/new", {{"mode", "play"}, {"players", "4"}, {"board", "quick"}, {"level", "normal"}, {"rounds", rounds}});
         REQUIRE(response);
         CHECK(response->status == 400);
     }
     for (const char* rounds : {"2", "1000"}) {
-        const auto response = app.post("/api/new", {{"mode", "play"}, {"players", "4"}, {"rounds", rounds}});
+        const auto response = app.post("/api/new", {{"mode", "play"}, {"players", "4"}, {"board", "quick"}, {"level", "normal"}, {"rounds", rounds}});
         REQUIRE(response);
         CHECK(response->status == 200);
     }
@@ -91,7 +91,7 @@ TEST_CASE("The number of rounds must be a whole number from 2 to 1000") {
 TEST_CASE("Players, name and game code are checked") {
     Running app;
     const auto start = [&app](const std::string& players, const std::string& name, const std::string& code) {
-        auto response = app.post("/api/new", {{"mode", "play"}, {"rounds", "10"}, {"players", players},
+        auto response = app.post("/api/new", {{"mode", "play"}, {"rounds", "10"}, {"players", players}, {"board", "quick"}, {"level", "normal"},
                                               {"name", name}, {"code", code}});
         REQUIRE(response);
         return std::move(*response);
@@ -114,9 +114,32 @@ TEST_CASE("Players, name and game code are checked") {
     CHECK(first.substr(first.find("\"phase\"")) == second.substr(second.find("\"phase\"")));
 }
 
+TEST_CASE("Board and level are checked, and both boards are sent") {
+    Running app;
+    const auto start = [&app](const std::string& board, const std::string& level) {
+        auto response = app.post("/api/new", {{"mode", "play"}, {"rounds", "10"}, {"players", "4"},
+                                              {"board", board}, {"level", level}});
+        REQUIRE(response);
+        return std::move(*response);
+    };
+    CHECK(start("", "normal").status == 400);
+    CHECK(start("huge", "normal").status == 400);
+    CHECK(start("quick", "").status == 400);
+    CHECK(contains(start("quick", "easy").body, "\"mode\":\"quick\""));
+    const std::string standard = start("standard", "hard").body;
+    CHECK(contains(standard, "\"mode\":\"standard\""));
+    CHECK(contains(standard, "Regent Hall"));
+    CHECK(contains(standard, "\"buildable\":[]"));
+
+    // Building without a full group is refused, whoever's turn it is.
+    const auto build = app.post("/api/build", {{"version", versionOf(standard)}, {"square", "1"}});
+    REQUIRE(build);
+    CHECK(build->status == 400);
+}
+
 TEST_CASE("A repeated click does not move twice") {
     Running app;
-    const auto started = app.post("/api/new", {{"mode", "watch"}, {"players", "4"}, {"rounds", "10"}});
+    const auto started = app.post("/api/new", {{"mode", "watch"}, {"players", "4"}, {"board", "quick"}, {"level", "normal"}, {"rounds", "10"}});
     REQUIRE(started);
     const std::string version = versionOf(started->body);
     const auto first = app.post("/api/cpu", {{"version", version}});
@@ -136,7 +159,7 @@ TEST_CASE("A whole game over HTTP is written to the log") {
     const std::string path = "florin-test.log";
     {
         Running app{Logger(path)};
-        auto response = app.post("/api/new", {{"mode", "watch"}, {"players", "4"}, {"rounds", "3"}});
+        auto response = app.post("/api/new", {{"mode", "watch"}, {"players", "4"}, {"board", "quick"}, {"level", "normal"}, {"rounds", "3"}});
         REQUIRE(response);
         while (!contains(response->body, "\"phase\":\"over\"")) {
             response = app.post("/api/cpu", {{"version", versionOf(response->body)}});

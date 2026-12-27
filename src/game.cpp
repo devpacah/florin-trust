@@ -106,16 +106,16 @@ void Game::resolveSquare() {
     const int id = currentPlayer();
     Square& square = currentSquare();
 
-    if (!square.isProperty()) {
-        add({EventType::NothingToDo, id, at(id).position});
+    if (square.type == SquareType::Tax) {
+        pay(square.price, -1);
         finishTurn();
-    } else if (!square.owner) {
+    } else if (square.isProperty() && !square.owner) {
         offer(square.price, Phase::AwaitBuy);
-    } else if (*square.owner != id) {
+    } else if (square.isProperty() && *square.owner != id) {
         payRent(square);
         finishTurn();
-    } else if (const auto price = square.nextBuildingPrice()) {
-        offer(*price, Phase::AwaitBuild);
+    } else if (square.isProperty() && config_.buildOnLanding && square.level < square.maxLevel()) {
+        offer(square.buildPrice, Phase::AwaitBuild);
     } else {
         add({EventType::NothingToDo, id, at(id).position});
         finishTurn();
@@ -137,7 +137,7 @@ int Game::decisionPrice() const {
         return currentSquare().price;
     }
     if (phase_ == Phase::AwaitBuild) {
-        return currentSquare().nextBuildingPrice().value_or(0);
+        return currentSquare().buildPrice;
     }
     return 0;
 }
@@ -159,55 +159,154 @@ void Game::decide(bool accept) {
         add({EventType::Bought, id, player.position, price});
     } else {
         player.cash -= price;
-        square.building = square.building == Building::None ? Building::House : Building::Hotel;
-        add({EventType::Built, id, player.position, price});
+        ++square.level;
+        add({EventType::Built, id, player.position, price, 0, -1, square.hasHotel()});
     }
     finishTurn();
+}
+
+int Game::groupCount(int player, int group) const {
+    return static_cast<int>(std::count_if(board_.begin(), board_.end(), [&](const Square& square) {
+        return square.group == group && square.owner == player;
+    }));
+}
+
+bool Game::ownsGroup(int player, int group) const {
+    return group >= 0 && std::all_of(board_.begin(), board_.end(), [&](const Square& square) {
+        return square.group != group || square.owner == player;
+    });
+}
+
+int Game::rent(int index) const {
+    const Square& square = board_.at(static_cast<std::size_t>(index));
+    if (!square.isProperty()) {
+        return 0;
+    }
+    if (square.type == SquareType::Gate || square.type == SquareType::Utility) {
+        const int owned = square.owner ? groupCount(*square.owner, square.group) : 1;
+        return square.rents[static_cast<std::size_t>(owned - 1)];
+    }
+    const int base = square.rents[static_cast<std::size_t>(square.level)];
+    const bool doubled = square.level == 0 && square.owner && ownsGroup(*square.owner, square.group);
+    return doubled ? 2 * base : base;
+}
+
+int Game::housesLeft() const {
+    int used = 0;
+    for (const Square& square : board_) {
+        used += square.hasHotel() ? 0 : square.level;
+    }
+    return config_.houses - used;
+}
+
+int Game::hotelsLeft() const {
+    return config_.hotels - static_cast<int>(std::count_if(board_.begin(), board_.end(),
+                                                           [](const Square& square) { return square.hasHotel(); }));
+}
+
+std::vector<int> Game::buildable() const {
+    std::vector<int> result;
+    if (config_.buildOnLanding || phase_ != Phase::AwaitRoll) {
+        return result;
+    }
+    const int id = currentPlayer();
+    for (std::size_t i = 0; i < board_.size(); ++i) {
+        const Square& square = board_[i];
+        if (square.owner != id || square.level >= square.maxLevel() || at(id).cash < square.buildPrice ||
+            !ownsGroup(id, square.group)) {
+            continue;
+        }
+        const bool even = std::all_of(board_.begin(), board_.end(), [&square](const Square& other) {
+            return other.group != square.group || other.level >= square.level;
+        });
+        const bool nextIsHotel = square.level + 1 == square.maxLevel();
+        if (even && (nextIsHotel ? hotelsLeft() : housesLeft()) > 0) {
+            result.push_back(static_cast<int>(i));
+        }
+    }
+    return result;
+}
+
+void Game::build(int index) {
+    const std::vector<int> allowed = buildable();
+    if (std::find(allowed.begin(), allowed.end(), index) == allowed.end()) {
+        throw std::logic_error("You cannot build there now.");
+    }
+    const int id = currentPlayer();
+    Square& square = board_[static_cast<std::size_t>(index)];
+    at(id).cash -= square.buildPrice;
+    ++square.level;
+    add({EventType::Built, id, index, square.buildPrice, 0, -1, square.hasHotel()});
 }
 
 void Game::playCpuTurn() {
     if (phase_ == Phase::Over || at(currentPlayer()).human) {
         throw std::logic_error("It is not a computer player's turn.");
     }
+    cpuBuild();
     roll();
     if (phase_ == Phase::AwaitBuy || phase_ == Phase::AwaitBuild) {
-        decide(cpuAccepts());
+        decide(cpuCanSpend(decisionPrice()));
     }
 }
 
-bool Game::cpuAccepts() {
+bool Game::cpuCanSpend(int price) {
     const int id = currentPlayer();
     const CpuStyle style = config_.players[static_cast<std::size_t>(id)].style;
-    if (at(id).cash - decisionPrice() < style.reserve) {
+    if (at(id).cash - price < style.reserve) {
         return false;
     }
     return style.chance >= 100 || random_->between(1, 100) <= style.chance;
 }
 
-void Game::payRent(Square& square) {
+// Builds where the rent grows most for the money, for as long as it can spend.
+void Game::cpuBuild() {
+    for (;;) {
+        int best = -1;
+        double bestGain = -1;
+        for (int index : buildable()) {
+            const Square& square = board_[static_cast<std::size_t>(index)];
+            const double gain = static_cast<double>(square.rents[static_cast<std::size_t>(square.level) + 1] - rent(index)) /
+                                square.buildPrice;
+            if (gain > bestGain) {
+                best = index;
+                bestGain = gain;
+            }
+        }
+        if (best < 0 || !cpuCanSpend(board_[static_cast<std::size_t>(best)].buildPrice)) {
+            return;
+        }
+        build(best);
+    }
+}
+
+void Game::payRent(const Square& square) {
+    const int due = rent(at(currentPlayer()).position);
+    pay(square.type == SquareType::Utility ? due * lastDice_.total() : due, *square.owner);
+}
+
+// Pays a player, or the bank if the creditor is -1.
+void Game::pay(int due, int creditor) {
     const int id = currentPlayer();
     Player& player = at(id);
-    const int creditor = *square.owner;
-    const int due = square.rent();
-
-    if (due == 0) {
-        add({EventType::NothingToDo, id, player.position});
-        return;
-    }
     if (player.cash < due) {
         goBankrupt(creditor, due);
         return;
     }
     player.cash -= due;
-    at(creditor).cash += due;
-    add({EventType::RentPaid, id, player.position, due, due, creditor});
+    if (creditor >= 0) {
+        at(creditor).cash += due;
+    }
+    add({creditor >= 0 ? EventType::RentPaid : EventType::TaxPaid, id, player.position, due, due, creditor});
 }
 
 void Game::goBankrupt(int creditor, int due) {
     const int id = currentPlayer();
     Player& player = at(id);
     add({EventType::Bankrupt, id, player.position, player.cash, due, creditor});
-    at(creditor).cash += player.cash;
+    if (creditor >= 0) {
+        at(creditor).cash += player.cash;
+    }
     player.cash = 0;
     player.bankrupt = true;
     for (Square& square : board_) {

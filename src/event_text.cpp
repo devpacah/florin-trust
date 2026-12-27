@@ -5,7 +5,12 @@ namespace florin {
 std::string describe(const Game& game, const Event& event) {
     const auto name = [&game](int id) { return game.players().at(static_cast<std::size_t>(id)).name; };
     // "You" is only written with a capital at the start of a sentence.
-    const auto receiver = [&name, &event] { return name(event.other) == "You" ? std::string("you") : name(event.other); };
+    const auto receiver = [&name, &event] { 
+        if (event.other < 0) {
+            return std::string("the bank");
+        }
+        return name(event.other) == "You" ? std::string("you") : name(event.other);
+     };
     const auto square = [&game, &event] { return game.board().at(static_cast<std::size_t>(event.square)).name; };
     const auto money = [](int amount) {
         return std::to_string(amount) + (amount == 1 ? " florin" : " florins");
@@ -29,10 +34,12 @@ std::string describe(const Game& game, const Event& event) {
             return name(event.player) + " collected " + money(event.amount) + " at the start.";
         case EventType::RentPaid:
             return name(event.player) + " paid " + money(event.amount) + " rent to " + receiver() + ".";
+        case EventType::TaxPaid:
+            return name(event.player) + " paid " + money(event.amount) + " tax.";
         case EventType::Bought:
             return name(event.player) + " bought " + square() + " for " + money(event.amount) + ".";
         case EventType::Built:
-            return name(event.player) + " built on " + square() + " for " + money(event.amount) + ".";
+            return name(event.player) + (event.hotel ? " built a hotel on " : " built a house on ") + square() + " for " + money(event.amount) + ".";
         case EventType::Declined:
             return name(event.player) + " chose not to spend " + money(event.amount) + " on " + square() + ".";
         case EventType::CannotAfford:

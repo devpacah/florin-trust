@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -9,25 +8,37 @@
 
 namespace florin {
 
-enum class SquareType { Start, Corner, Economy, Standard, Luxury };
-enum class Building { None, House, Hotel };
+enum class SquareType {
+    Start,
+    Rest,  // nothing happens here
+    // Quick board
+    Economy,
+    Standard,
+    Luxury,
+    // Standard board
+    Street,
+    Gate,
+    Utility,
+    Tax
+};
 
 struct Square {
     std::string name;
-    SquareType type = SquareType::Corner;
-    int price = 0;
-    int housePrice = 0;
-    int hotelPrice = 0;
-    std::array<int, 3> rents{};  // empty, house, hotel
-    std::optional<int> owner;    // player id
-    Building building = Building::None;
+    SquareType type = SquareType::Rest;
+    int group = -1;      // streets, gates and utilities belong to a group
+    int price = 0;       // for a tax square, the amount to pay
+    int buildPrice = 0;  // one building; 0 if nothing can be built
+    // Rent by building level. For gates and utilities, by number owned;
+    // the utility values are multiplied by the dice.
+    std::vector<int> rents;
+    std::optional<int> owner;  // player id
+    int level = 0;             // buildings; the highest level is a hotel
 
-    bool isProperty() const;
-    int rent() const;
-    // Price of the next building, or nothing once there is a hotel.
-    std::optional<int> nextBuildingPrice() const;
+    bool isProperty() const { return !rents.empty(); }
+    int maxLevel() const { return buildPrice > 0 ? static_cast<int>(rents.size()) - 1 : 0; }
+    bool hasHotel() const { return level > 0 && level == maxLevel(); }
     // What was paid for the property and its buildings.
-    int value() const;
+    int value() const { return price + level * buildPrice; }
     void release();
 };
 
@@ -37,5 +48,7 @@ Square makeSquare(SquareType type, std::string name);
 
 // 28 squares in playing order. Index 0 is the start; the 24 properties are shuffled.
 Board makeQuickBoard(Random& random);
+// 40 squares in a fixed order.
+Board makeStandardBoard();
 
 }  // namespace florin

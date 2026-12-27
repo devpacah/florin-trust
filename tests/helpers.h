@@ -30,21 +30,21 @@ private:
     std::size_t next_ = 0;
 };
 
-// 28 squares: corners every seventh square, all others Luxury.
+// 28 squares: rest squares every seventh square, all others Luxury.
 inline florin::Board luxuryBoard() {
     florin::Board board;
     for (int i = 0; i < 28; ++i) {
         const auto type = i == 0       ? florin::SquareType::Start
-                          : i % 7 == 0 ? florin::SquareType::Corner
+                          : i % 7 == 0 ? florin::SquareType::Rest
                                        : florin::SquareType::Luxury;
         board.push_back(florin::makeSquare(type, "S" + std::to_string(i)));
     }
     return board;
 }
 
-inline void own(florin::Board& board, std::size_t square, int player, florin::Building building) {
+inline void own(florin::Board& board, std::size_t square, int player, int level) {
     board[square].owner = player;
-    board[square].building = building;
+    board[square].level = level;
 }
 
 // Human players A, B, C... who play in that order, followed by the given rolls.
@@ -54,6 +54,26 @@ inline florin::Game makeGame(int players, florin::Board board, std::vector<int> 
     config.startingCash = cash;
     config.maxRounds = rounds;
     config.seatBonus = 0;
+    std::vector<int> script;
+    for (int i = 0; i < players; ++i) {
+        config.players.push_back({std::string(1, static_cast<char>('A' + i)), true});
+        script.push_back(6 - i);
+        script.push_back(6);
+    }
+    script.insert(script.end(), rolls.begin(), rolls.end());
+    return florin::Game(config, std::move(board), std::make_unique<ScriptedRandom>(std::move(script)));
+}
+
+// The Standard board with the standard rules, for human players A, B, C...
+inline florin::Game makeStandardGame(int players, florin::Board board, std::vector<int> rolls, int cash = 1500,
+                                     int houses = 32, int hotels = 12) {
+    florin::GameConfig config;
+    config.startingCash = cash;
+    config.startBonus = 200;
+    config.seatBonus = 0;
+    config.buildOnLanding = false;
+    config.houses = houses;
+    config.hotels = hotels;
     std::vector<int> script;
     for (int i = 0; i < players; ++i) {
         config.players.push_back({std::string(1, static_cast<char>('A' + i)), true});

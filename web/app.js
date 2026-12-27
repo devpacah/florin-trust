@@ -2,7 +2,7 @@
 
 const byId = (id) => document.getElementById(id);
 const PIPS = { 0: [], 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
-const TYPE_NAMES = { start: "Start", corner: "Rest", economy: "Economy", standard: "Standard", luxury: "Luxury" };
+const TYPE_NAMES = { start: "Start", rest: "Rest", economy: "Economy", standard: "Standard", luxury: "Luxury", street: "Street", gate: "Gate", utility: "Utility", tax: "Tax" };
 
 let state = { phase: "none" };
 let paused = false;
@@ -30,9 +30,10 @@ const isHumanTurn = () => state.players[state.current].human;
 
 // Square 0 is the bottom right corner; play runs left, up, right and down.
 function gridPosition(index) {
-  const side = Math.floor(index / 7);
-  const step = index % 7;
-  return [[8, 8 - step], [8 - step, 1], [1, 1 + step], [1 + step, 8]][side];
+  const length = state.squares.length / 4;
+  const last = length + 1;
+  const step = index % length;
+  return [[last, last - step], [last - step, 1], [1, 1 + step], [1 + step, last]][Math.floor(index / length)];
 }
 
 async function request(path, params) {
@@ -79,26 +80,38 @@ function scheduleComputer() {
   timer = setTimeout(() => move("/api/cpu"), Number(byId("speed").value));
 }
 
+function rentText(square) {
+  return square.type === "utility" ? `${square.rent} x dice` : `rent ${square.rent}`;
+}
+
+function buildings(square) {
+  if (square.hotel) return [el("i", "hotel")];
+  return Array.from({ length: square.level }, () => el("i", "house"));
+}
+
 function renderBoard() {
   const board = byId("board");
+  const large = state.mode === "standard";
+  board.classList.toggle("large", large);
   board.querySelectorAll(".square").forEach((node) => node.remove());
   const focus = state.players[state.current].position;
   state.squares.forEach((square, index) => {
-    const node = el("button", `square ${square.type}`);
+    const node = el("button", `square ${square.type}${square.property ? " property" : ""}${square.group < 0 ? "" : ` g${square.group}`}`);
     node.type = "button";
     const [row, column] = gridPosition(index);
     node.style.gridArea = `${row} / ${column}`;
     if (square.owner !== null) node.classList.add("owned", `p${square.owner}`);
     if (index === focus && state.phase !== "over") node.classList.add("here");
 
-    if (square.price > 0) {
+    if (isHumanTurn() && state.buildable.includes(index)) node.classList.add("can-build");
+    if (square.property) {
       const strip = el("span", "strip");
-      if (square.building > 0) strip.append(el("i", square.building === 1 ? "house" : "hotel"));
+      strip.append(...buildings(square));
       node.append(strip);
     }
     const label = el("span", "label");
-    label.append(el("b", "", square.price > 0 ? square.name : TYPE_NAMES[square.type]));
-    const detail = square.price === 0 ? square.name : square.owner === null ? square.price : `rent ${square.rent}`;
+    label.append(el("b", "", square.property || large ? square.name : TYPE_NAMES[square.type]));
+    const detail = square.owner !== null ? rentText(square) : square.price > 0 ? square.price : large ? "" : square.name;
     label.append(el("span", "", detail));
     node.append(label);
 
@@ -127,23 +140,32 @@ function token(id) {
   return el("span", `token p${id}`, player.human ? [...player.name][0].toUpperCase() : player.name.slice(-1));
 }
 
+function rentName(square, level) {
+  if (square.type === "gate") return `Rent with ${level + 1} ${level === 0 ? "gate" : "gates"}`;
+  if (square.type === "utility") return level === 0 ? "Dice times, one owned" : "Dice times, both owned";
+  if (level === 0) return "Rent, empty";
+  if (level === square.rents.length - 1) return "Rent, hotel";
+  return square.rents.length === 3 ? "Rent, house" : `Rent, ${level} ${level === 1 ? "house" : "houses"}`;
+}
+
 function renderCard() {
   const card = byId("card");
   const deciding = state.phase === "buy" || state.phase === "build";
   const index = selected !== null ? selected : deciding ? state.players[state.current].position : null;
-  card.hidden = index === null || state.squares[index].price === 0;
+  card.hidden = index === null || !state.squares[index].property;
   if (card.hidden) return;
   const square = state.squares[index];
-  const rows = [
-    ["Price", square.price],
-    ["Rent, empty", square.rents[0]],
-    ["House", `${square.housePrice}, rent ${square.rents[1]}`],
-    ["Hotel", `${square.hotelPrice}, rent ${square.rents[2]}`],
-    ["Owner", square.owner === null ? "Free" : state.players[square.owner].name],
-  ];
+  const rows = [["Price", square.price]];
+  if (square.buildPrice > 0) rows.push(["One building", square.buildPrice]);
+  square.rents.forEach((rent, level) => rows.push([rentName(square, level), rent]));
+  rows.push(["Owner", square.owner === null ? "Free" : state.players[square.owner].name]);
   const list = el("dl");
   for (const [name, value] of rows) list.append(el("dt", "", name), el("dd", "", value));
   card.replaceChildren(el("h3", "", `${square.name}, ${TYPE_NAMES[square.type]}`), list);
+  if (isHumanTurn() && state.buildable.includes(index)) {
+    const kind = square.level === square.rents.length - 2 ? "hotel" : "house";
+    card.append(button(`Build a ${kind} for ${square.buildPrice}`, () => move("/api/build", { square: index }), true));
+  }
 }
 
 function renderDice() {
@@ -175,11 +197,11 @@ function renderTurn() {
     actions.push(button("New game", openMenu, true));
   } else if (isHumanTurn()) {
     if (state.phase === "roll") {
-      message = "Your turn.";
+      message = state.buildable.length ? "Your turn. You can build on the marked squares first." : "Your turn.";
       actions.push(button("Roll dice", () => move("/api/roll"), true));
     } else {
       const thing = state.phase === "buy" ? `Buy ${square.name}`
-        : square.building === 0 ? `Build a house on ${square.name}` : `Build a hotel on ${square.name}`;
+        : square.level === 0 ? `Build a house on ${square.name}` : `Build a hotel on ${square.name}`;
       message = `${thing} for ${florins(state.decisionPrice)}? You have ${player.cash}.`;
       actions.push(button(state.phase === "buy" ? "Buy" : "Build", () => move("/api/decide", { choice: "yes" }), true));
       actions.push(button("No, thanks", () => move("/api/decide", { choice: "no" })));
@@ -277,7 +299,12 @@ byId("pause").addEventListener("click", () => { setPaused(!paused); scheduleComp
 byId("speed").addEventListener("change", scheduleComputer);
 byId("open-menu").addEventListener("click", openMenu);
 byId("close-menu").addEventListener("click", () => byId("menu").close());
-byId("open-rules").addEventListener("click", () => { clearTimeout(timer); byId("rules").showModal(); });
+byId("open-rules").addEventListener("click", () => {
+  clearTimeout(timer);
+  const mode = state.mode || new FormData(byId("new-game")).get("board");
+  for (const name of ["quick", "standard"]) byId(`rules-${name}`).open = name === mode;
+  byId("rules").showModal();
+});
 byId("close-rules").addEventListener("click", () => byId("rules").close());
 byId("menu").addEventListener("cancel", (event) => { if (state.phase === "none") event.preventDefault(); });
 for (const id of ["menu", "rules"]) byId(id).addEventListener("close", () => { if (state.phase !== "none") scheduleComputer(); });
