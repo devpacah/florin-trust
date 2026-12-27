@@ -25,12 +25,17 @@ struct GameSettings {
     static constexpr int minPlayers = 2;
     static constexpr int maxPlayers = 6;
     static constexpr std::size_t maxNameLength = 16;
+    static constexpr int minCash = 10;
+    static constexpr int maxCash = 10000;
 
     Mode mode = Mode::Quick;
     std::vector<std::string> people{"You"};  // empty names are filled in
     int players = 4;                         // people and computers
     int rounds = 50;
     Level level = Level::Normal;
+    // House rules. Empty means the usual rule of the board.
+    std::optional<int> startingCash{};
+    std::optional<bool> auctions{};
 };
 
 // Throws std::invalid_argument if a setting is not allowed.

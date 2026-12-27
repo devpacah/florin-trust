@@ -184,6 +184,7 @@ double Game::estate(int player, const std::vector<int>& owners) const {
     for (std::size_t i = 0; i < board_.size(); ++i) {
         const Square& square = board_[i];
         if (square.group < 0) {
+            total += owners[i] == player ? square.price : 0;  // Quick has no groups
             continue;
         }
         const auto group = static_cast<std::size_t>(square.group);
@@ -320,7 +321,7 @@ void Game::cpuBid() {
         pass();
         return;
     }
-    const int step = (price / 10 + 9) / 10 * 10;
+    const int step = (price / 10 + config_.bidStep - 1) / config_.bidStep * config_.bidStep;
     bid(std::min(limit, std::max(minimumBid(), auction_.bid + step)));
 }
 

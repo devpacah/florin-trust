@@ -361,6 +361,7 @@ function renderTurn() {
 
 function bidForm(minimum, cash) {
   const form = el("form", "bid");
+  const small = state.mode === "quick" ? 1 : 10;
   const amount = el("input");
   Object.assign(amount, { type: "number", min: minimum, max: cash, step: 1, value: minimum, required: true });
   amount.setAttribute("aria-label", "Your bid in florins");
@@ -368,7 +369,7 @@ function bidForm(minimum, cash) {
   const more = (step) => button(`+${step}`, () => {
     amount.value = Math.min(cash, Math.max(minimum, Number(amount.value) || 0) + step);
   });
-  form.append(amount, more(10), more(50), submit, button("Pass", () => move("/api/pass")));
+  form.append(amount, more(small), more(5 * small), submit, button("Pass", () => move("/api/pass")));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     move("/api/bid", { amount: amount.value });
@@ -588,11 +589,19 @@ byId("new-game").addEventListener("change", (event) => {
   if (event.target === people && Number(players.value) < Number(people.value)) players.value = Math.max(2, people.value);
   if (event.target === players && Number(players.value) < Number(people.value)) people.value = players.value;
   renderNames();
+  if (event.target.name === "board") {
+    const quick = event.target.value === "quick";
+    byId("cash").value = quick ? 100 : 1500;
+    byId("auctions").value = quick ? "off" : "on";
+  }
   // Standard games need more time to end by themselves.
   if (event.target.name === "board" && ["50", "100"].includes(byId("rounds").value)) {
     byId("rounds").value = event.target.value === "quick" ? 50 : 100;
   }
 });
+
+// The browser can only point at a wrong amount while it is visible.
+byId("cash").addEventListener("invalid", () => { byId("house-rules").open = true; });
 
 // One field for each person. What was typed stays.
 function renderNames() {
@@ -763,6 +772,9 @@ byId("open-rules").addEventListener("click", () => {
   clearTimeout(timer);
   const mode = state.mode || new FormData(byId("new-game")).get("board");
   for (const name of ["quick", "standard"]) byId(`rules-${name}`).open = name === mode;
+  const now = byId("house-rules-now");
+  now.hidden = state.phase === "none";
+  now.textContent = `This game: ${florins(state.startingCash)} to start, auctions ${state.auctions ? "on" : "off"}.`;
   byId("rules").showModal();
 });
 byId("close-rules").addEventListener("click", () => byId("rules").close());

@@ -2,6 +2,12 @@
 
 A property trading game for 2 to 6 players: people sharing one computer, computer players, or both. Play on a small Quick board or a 40-square Standard board. The rules are written in C++17, and the board opens in your web browser. Nothing leaves your computer.
 
+![The Standard board during a game between two people and two computers](docs/board.png)
+
+## Download
+
+Players need no compiler: get the file for your system from **Releases**, unpack it and read `HOW_TO_PLAY.txt`. The program is not signed, so Windows and macOS warn you the first time.
+
 ## Build and run
 
 You need CMake 3.16 or newer and a C++17 compiler.
@@ -52,6 +58,17 @@ The turn order, the start square, buying and the winner work as in the Quick gam
 
 Select a street on the board to see its price and rents.
 
+## House rules
+
+Open **House rules** in the menu to change these. Choosing a board sets its usual values.
+
+| Rule | Quick | Standard |
+|---|---|---|
+| Starting money, 10 to 10000 florins | 100 | 1500 |
+| Auction what nobody buys | Off | On |
+
+On the Quick board, each place later in the turn order adds a fifth of the starting money, and bids rise by at least 1 florin instead of 10. With 200 florins or more, the round limit decides most Quick games. With much less than 100, the last players have an advantage.
+
 ## Computer levels
 
 | Level | Behaviour |
@@ -64,14 +81,19 @@ The reserve is 30 florins on the Quick board and 100 on the Standard board. All 
 
 ## Settings
 
-The menu lets you choose the board, how many people play and their names, 2 to 6 players in total, the computer level, 2 to 1000 rounds and an optional game code. The same code with the same settings and choices repeats the same game. The code of the current game is shown in the menu and in the log.
+The menu lets you choose the board, how many people play and their names, 2 to 6 players in total, the computer level, 2 to 1000 rounds, [house rules](#house-rules) and an optional game code. The same code with the same settings and choices repeats the same game. The code of the current game is shown in the menu and in the log.
 
 ## Playing
 
 - When several people play, the message in the middle of the board says whose turn it is. Pass the mouse.
-- The squares of an auction, an offer or a debt are ringed, and the rest of the board fades.
+- The squares of an auction, an offer or a debt are ringed, and the rest of the board fades:
+
+  ![A computer offers a trade: the three properties are ringed on the board](docs/trade.png)
+
 - Select a square to see its rents and what you can do with it. Point at a player or a line of the history to see the squares it is about.
-- **Statistics**, at the end of a game, shows everybody's total round by round, the rents, and the best squares.
+- **Statistics**, at the end of a game, shows everybody's total round by round, the rents, and the best squares:
+
+  ![Statistics: a table of the players and a chart of their totals](docs/statistics.png)
 
 ## Saved games
 
@@ -85,7 +107,7 @@ Games are saved in your folder for program data: `~/.local/share/florin-trust` o
 |---|---|
 | `--port N` | Use a fixed port instead of a free one |
 | `--no-browser` | Only print the address |
-| `--log FILE` | Log file (default: `florin-trust.log` in the current folder, replaced at each start) |
+| `--log FILE` | Log file (default: `florin-trust.log` beside the saved games, replaced at each start) |
 | `--saves FOLDER` | Where games are saved |
 | `--seed N` | Use this game code for every game that has no code of its own |
 | `--simulate N` | Play N computer-only games without the page and print a summary |
@@ -102,6 +124,12 @@ ctest --test-dir build -C Release --output-on-failure
 
 With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour checks. The code is formatted with `clang-format`, using `.clang-format`. `.github/workflows/build.yml` builds and tests on Linux, Windows and macOS. Start it by hand from the Actions tab on GitHub.
 
+## Making a release
+
+1. Change `VERSION` in `CMakeLists.txt`, commit and push.
+2. Start **Prepare release** from the Actions tab. It builds and tests the downloads for Windows, macOS and Linux, and puts them in a draft release.
+3. Check the draft under Releases, and publish it.
+
 ## How the code is organised
 
 | Files | Purpose |
@@ -115,6 +143,7 @@ With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour ch
 | `src/logger`, `src/json` | The log file, and the data for the page |
 | `src/web_server`, `src/main` | Local web server and program options |
 | `web/` | The page. It is compiled into the program |
+| `packaging/` | Texts for players, added to the downloads |
 | `tests/` | Rule, full-game and server tests |
 
 ## Known limitations

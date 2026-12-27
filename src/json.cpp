@@ -197,6 +197,7 @@ std::string gameToJson(const Game& game, long version, std::uint32_t seed, const
         "{\"version\":" + std::to_string(version) + ",\"code\":" + std::to_string(seed) +
         ",\"mode\":" + jsonString(mode) + ",\"phase\":\"" + text(game.phase()) +
         "\",\"round\":" + number(game.round()) + ",\"maxRounds\":" + number(game.maxRounds()) +
+        ",\"startingCash\":" + number(game.config().startingCash) + ",\"auctions\":" + text(game.config().auctions) +
         ",\"current\":" + number(game.currentPlayer()) + ",\"actor\":" + number(game.actor()) +
         ",\"canTrade\":" + text(game.canTrade()) + ",\"auction\":" + auctionJson(game) +
         ",\"trade\":" + tradeJson(game) + ",\"debt\":" + debtJson(game) +

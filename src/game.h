@@ -40,6 +40,7 @@ struct GameConfig {
     int houses = 32;  // buildings the bank has, with the standard rules
     int hotels = 12;
     bool auctions = false;  // a property that is not bought goes to the highest bidder
+    int bidStep = 10;       // how much higher each bid must be
     bool trading = false;
     // Also selling buildings, and a bankrupt player's property goes to the creditor.
     bool mortgages = false;
@@ -149,7 +150,6 @@ enum class Phase { AwaitRoll, AwaitBuy, AwaitBuild, AwaitBid, AwaitTrade, AwaitP
 // phase(), make a move, and read the events that were added.
 class Game {
 public:
-    static constexpr int bidStep = 10;
     static constexpr int prisonFine = 50;
 
     Game(GameConfig config, Board board, std::unique_ptr<Random> random);
@@ -175,10 +175,11 @@ public:
     int round() const { return round_; }
     int maxRounds() const { return config_.maxRounds; }
     int currentPlayer() const { return order_[turn_]; }
+    const GameConfig& config() const { return config_; }
     // The player who must act now. Differs from the current player in auctions and trades.
     int actor() const;
     const Auction& auction() const { return auction_; }
-    int minimumBid() const { return auction_.bid + bidStep; }
+    int minimumBid() const { return auction_.bid + config_.bidStep; }
     const Trade& trade() const { return trade_; }
     bool canTrade() const { return config_.trading && phase_ == Phase::AwaitRoll; }
     // Owned, and without buildings in its group.

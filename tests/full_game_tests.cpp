@@ -226,6 +226,28 @@ TEST_CASE("Games with 2 to 6 players keep every rule") {
     }
 }
 
+TEST_CASE("Games with house rules keep every rule") {
+    for (const Mode mode : {Mode::Quick, Mode::Standard}) {
+        for (const bool auctions : {false, true}) {
+            int won = 0;
+            for (const int cash : {10, 100, 3000}) {
+                for (std::uint32_t seed = 0; seed < 60; ++seed) {
+                    CAPTURE(auctions);
+                    CAPTURE(cash);
+                    CAPTURE(seed);
+                    GameConfig config = cpuConfig(mode, seed % 2 == 0 ? Level::Hard : Level::Normal, 4, 60);
+                    config.startingCash = cash;
+                    config.auctions = auctions;
+                    const Game game = finish(config, mode, seed);
+                    checkGame(game, cash);
+                    won += countEvents(game, EventType::AuctionWon);
+                }
+            }
+            CHECK((won > 0) == auctions);
+        }
+    }
+}
+
 TEST_CASE("Poor players reach bankruptcy and last-player endings") {
     int bankruptcies = 0;
     int lastStanding = 0;

@@ -72,6 +72,30 @@ TEST_CASE("Requests from other sites are refused") {
     CHECK(otherHost->status == 403);
 }
 
+TEST_CASE("House rules can be chosen and are checked") {
+    Running app;
+    const auto start = [&app](const std::string& board, const std::string& cash, const std::string& auctions) {
+        auto response = app.post("/api/new", {{"mode", "play"},
+                                              {"rounds", "10"},
+                                              {"players", "4"},
+                                              {"board", board},
+                                              {"level", "normal"},
+                                              {"cash", cash},
+                                              {"auctions", auctions}});
+        REQUIRE(response);
+        return std::move(*response);
+    };
+    for (const char* cash : {"9", "10001", "-100", "12.5", "lots"}) {
+        CAPTURE(cash);
+        CHECK(start("quick", cash, "on").status == 400);
+    }
+    CHECK(start("quick", "100", "maybe").status == 400);
+    CHECK(contains(start("standard", "", "").body, "\"startingCash\":1500,\"auctions\":true"));
+    CHECK(contains(start("quick", "", "").body, "\"startingCash\":100,\"auctions\":false"));
+    CHECK(contains(start("standard", "10000", "off").body, "\"startingCash\":10000,\"auctions\":false"));
+    CHECK(contains(start("quick", "10", "on").body, "\"startingCash\":10,\"auctions\":true"));
+}
+
 // BUG-12.
 TEST_CASE("The number of rounds must be a whole number from 2 to 1000") {
     Running app;

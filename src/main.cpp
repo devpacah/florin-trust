@@ -25,8 +25,9 @@ struct Options {
     int port = 0;
     bool openBrowser = true;
     bool help = false;
-    std::string logPath = "florin-trust.log";
     std::filesystem::path savePath = florin::SaveFolder::defaultPath();
+    // Beside the saved games, because a double click can start the program in any folder.
+    std::string logPath = (savePath / "florin-trust.log").string();
     std::optional<std::uint32_t> seed;
     int simulate = 0;
     int rounds = 50;
@@ -40,7 +41,7 @@ void printHelp() {
                  "Starts the game and opens it in your browser.\n\n"
                  "  --port N        use a fixed port instead of a free one\n"
                  "  --no-browser    only print the address\n"
-                 "  --log FILE      log file (default: florin-trust.log)\n"
+                 "  --log FILE      log file (default: florin-trust.log in your folder for program data)\n"
                  "  --saves FOLDER  where games are saved (default: your folder for program data)\n"
                  "  --seed N        game code used when none is chosen in the menu\n"
                  "  --simulate N    play N computer-only games without the page and print a summary\n"
@@ -172,6 +173,11 @@ int run(int argc, char* argv[]) {
         return 0;
     }
 
+    std::error_code ignored;  // the logger reports a file it cannot write
+    const std::filesystem::path logFolder = std::filesystem::path(options.logPath).parent_path();
+    if (logFolder == florin::SaveFolder::defaultPath() && !logFolder.empty()) {
+        std::filesystem::create_directories(logFolder, ignored);
+    }
     florin::Logger logger(options.logPath);
     if (!logger.ready()) {
         std::cerr << "Warning: cannot write the log file " << options.logPath << ". The game will not be logged.\n";

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FlorinTrust VERSION 1.0.0 LANGUAGES CXX)
+project(FlorinTrust VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,6 +10,9 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(FLORIN_SANITIZE "Build with address and undefined-behaviour checks (GCC/Clang)" OFF)
+
+# On Windows, the program needs no extra runtime from Microsoft.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 find_package(Threads REQUIRED)
 
@@ -64,3 +67,22 @@ if(BUILD_TESTING)
     add_test(NAME ${suite} COMMAND florin-tests --test-suite=${suite})
   endforeach()
 endif()
+
+# "cmake --build build --config Release --target package" makes the file for players.
+install(TARGETS florin-trust DESTINATION .)
+install(FILES packaging/HOW_TO_PLAY.txt packaging/THIRD_PARTY.txt DESTINATION .)
+install(FILES LICENSE DESTINATION . RENAME LICENSE.txt)
+if(WIN32)
+  set(PLATFORM windows)
+elseif(APPLE)
+  set(PLATFORM macos)
+else()
+  set(PLATFORM linux)
+endif()
+set(CPACK_PACKAGE_FILE_NAME florin-trust-${PROJECT_VERSION}-${PLATFORM})
+if(PLATFORM STREQUAL linux)
+  set(CPACK_GENERATOR TGZ)
+else()
+  set(CPACK_GENERATOR ZIP)
+endif()
+include(CPack)

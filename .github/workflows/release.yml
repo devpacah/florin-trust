@@ -1,0 +1,63 @@
+name: Prepare release
+# Started by hand from the Actions tab. Builds the downloads for players and puts
+# them in a draft release, which nobody else sees until it is published.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          # An older Linux, so that the program also runs on systems that are not new.
+          - os: ubuntu-22.04
+            options: -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          - os: windows-latest
+            options: ""
+          # Runs on Macs with Apple and with Intel processors.
+          - os: macos-latest
+            options: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.options }}
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: cmake --build build --config Release --target package
+      - name: Unpack the download and start the program
+        run: |
+          mkdir try && cd try
+          cmake -E tar xf ../build/florin-trust-*-*.*
+          ls -l florin-trust-*
+          ./florin-trust-*/florin-trust --simulate 10 --seed 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            build/florin-trust-*.zip
+            build/florin-trust-*.tar.gz
+          if-no-files-found: error
+  draft:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          file=$(ls florin-trust-*-linux.tar.gz)
+          version=${file#florin-trust-}
+          version=${version%-linux.tar.gz}
+          sha256sum florin-trust-* > SHA256SUMS.txt
+          gh release create "v$version" florin-trust-* SHA256SUMS.txt --draft --target "$GITHUB_SHA" \
+            --title "Florin Trust $version" \
+            --notes "Download the file for your system, unpack it and read HOW_TO_PLAY.txt."

@@ -84,6 +84,18 @@
         </label>
       </div>
       <div id="names" class="fields"></div>
+      <details id="house-rules">
+        <summary>House rules</summary>
+        <div class="fields">
+          <label class="field">Starting money
+            <input id="cash" name="cash" type="number" min="10" max="10000" step="1" value="100" required>
+          </label>
+          <label class="field">Auction what nobody buys
+            <select id="auctions" name="auctions"><option value="on">On</option><option value="off" selected>Off</option></select>
+          </label>
+        </div>
+        <p class="hint">Choosing a board sets its usual rules. More money makes Quick games longer.</p>
+      </details>
       <p class="hint">A game code repeats the same board and dice.<span id="current-code"></span></p>
       <p id="menu-error" class="error" role="alert"></p>
       <div class="buttons">
@@ -140,10 +152,11 @@
 
   <dialog id="rules" aria-labelledby="rules-title">
     <h2 id="rules-title">Rules</h2>
+    <p id="house-rules-now" class="hint" hidden></p>
     <details id="rules-quick" open>
       <summary>Quick</summary>
     <ul>
-      <li>Everyone starts with 100 florins, plus 20 for each place later in the turn order.</li>
+      <li>Everyone usually starts with 100 florins, plus a fifth of that for each place later in the turn order.</li>
       <li>Roll two dice and move that many squares.</li>
       <li>Passing or landing on the start pays 5 florins.</li>
       <li>Land on a free property to buy it. Land on it again to build a house, then a hotel.</li>
@@ -166,7 +179,7 @@
     <details id="rules-standard">
       <summary>Standard</summary>
       <ul>
-        <li>Everyone starts with 1500 florins. Passing or landing on the start pays 200.</li>
+        <li>Everyone usually starts with 1500 florins. Passing or landing on the start pays 200.</li>
         <li>Land on a free property to buy it. If you do not, it is auctioned: everyone may bid, in steps of at least 10.</li>
         <li>Land on another player's property and you pay rent.</li>
         <li>Before you roll, you can offer another player a trade of properties, prison cards and money. Streets cannot be traded while their group has buildings.</li>

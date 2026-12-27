@@ -110,7 +110,19 @@ GameConfig makeConfig(const GameSettings& settings) {
         config.trading = true;
         config.prison = true;
         config.mortgages = true;
+    } else {
+        config.bidStep = 1;  // its prices are small
     }
+    if (settings.startingCash) {
+        if (*settings.startingCash < GameSettings::minCash || *settings.startingCash > GameSettings::maxCash) {
+            throw std::invalid_argument("The starting money must be between 10 and 10000 florins.");
+        }
+        config.startingCash = *settings.startingCash;
+        if (settings.mode == Mode::Quick) {
+            config.seatBonus = config.startingCash / 5;  // a fixed bonus would decide games with little money
+        }
+    }
+    config.auctions = settings.auctions.value_or(config.auctions);
     const std::size_t people = settings.people.size();
     if (people > static_cast<std::size_t>(settings.players)) {
         throw std::invalid_argument("There are more people than players.");
@@ -138,7 +150,9 @@ void Session::begin(std::unique_ptr<Game> game, const GameSettings& settings, st
     moves_.clear();
     ++version_;
     logger_.startGame(std::string(settings.mode == Mode::Quick ? "Quick" : "Standard") + " game, " +
-                      std::to_string(settings.rounds) + " rounds, game code " + std::to_string(seed));
+                      std::to_string(settings.rounds) + " rounds, " + std::to_string(game_->config().startingCash) +
+                      " florins to start, auctions " + (game_->config().auctions ? "on" : "off") + ", game code " +
+                      std::to_string(seed));
     logger_.write(*game_);
 }
 

@@ -258,6 +258,14 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
         sendError(response, 400, "Choose a board and a computer level.");
         return;
     }
+    // House rules. Without them, the usual rules of the board apply.
+    const std::string cashText = request.get_param_value("cash");
+    const auto cash = parseNumber<int>(cashText);
+    const std::string auctions = request.get_param_value("auctions");
+    if ((!cashText.empty() && !cash) || (!auctions.empty() && auctions != "on" && auctions != "off")) {
+        sendError(response, 400, "The starting money must be a whole number, and auctions on or off.");
+        return;
+    }
     // A game code repeats an earlier board and its dice.
     const std::string codeText = request.get_param_value("code");
     const auto code = codeText.empty() ? std::optional<std::uint32_t>(seed ? *seed : std::random_device{}())
@@ -280,6 +288,10 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
         settings.players = *players;
         settings.rounds = *rounds;
         settings.level = *levelNamed(level);
+        settings.startingCash = cash;
+        if (!auctions.empty()) {
+            settings.auctions = auctions == "on";
+        }
         session.start(settings, *code);
         savedRound = 0;
         sendJson(response, 200, session.json());

@@ -20,8 +20,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr const char* header = "florin-trust-save 2";
-constexpr const char* firstHeader = "florin-trust-save 1";  // version 0.5: one person at most
+constexpr const char* header = "florin-trust-save 3";
+constexpr const char* secondHeader = "florin-trust-save 2";  // version 1.0: no house rules
+constexpr const char* firstHeader = "florin-trust-save 1";   // version 0.5: one person at most
 constexpr std::uintmax_t largestFile = 8'000'000;
 
 template <typename Number>
@@ -51,6 +52,7 @@ std::string environment(const char* name) {
 }  // namespace
 
 std::string toText(const SavedGame& game) {
+    const GameConfig config = makeConfig(game.settings);
     std::ostringstream out;
     out << header << "\nsaved " << game.savedAt << "\nround " << game.round << "\nboard " << name(game.settings.mode)
         << "\npeople " << game.settings.people.size();
@@ -58,8 +60,9 @@ std::string toText(const SavedGame& game) {
         out << "\nname " << person;
     }
     out << "\nplayers " << game.settings.players << "\nrounds " << game.settings.rounds << "\nlevel "
-        << name(game.settings.level) << "\ncode " << game.seed << "\nfingerprint " << game.fingerprint << "\nmoves "
-        << game.moves.size() << '\n';
+        << name(game.settings.level) << "\ncash " << config.startingCash << "\nauctions "
+        << (config.auctions ? "on" : "off") << "\ncode " << game.seed << "\nfingerprint " << game.fingerprint
+        << "\nmoves " << game.moves.size() << '\n';
     for (const std::string& move : game.moves) {
         out << move << '\n';
     }
@@ -70,10 +73,11 @@ std::string toText(const SavedGame& game) {
 std::optional<SavedGame> fromText(const std::string& text) {
     std::istringstream in(text);
     std::string line;
-    if (!std::getline(in, line) || (line != header && line != firstHeader)) {
+    if (!std::getline(in, line) || (line != header && line != secondHeader && line != firstHeader)) {
         return std::nullopt;
     }
     const bool first = line == firstHeader;
+    const bool houseRules = line == header;
     // Every line is "key value", always in the same order.
     bool complete = true;
     const auto value = [&](const std::string& key) {
@@ -100,6 +104,16 @@ std::optional<SavedGame> fromText(const std::string& text) {
     const auto players = number<int>(value("players"));
     const auto rounds = number<int>(value("rounds"));
     const auto level = levelNamed(value("level"));
+    std::optional<int> cash;
+    std::optional<bool> auctions;
+    if (houseRules) {
+        cash = number<int>(value("cash"));
+        const std::string choice = value("auctions");
+        if (!cash || (choice != "on" && choice != "off")) {
+            return std::nullopt;
+        }
+        auctions = choice == "on";
+    }
     const auto seed = number<std::uint32_t>(value("code"));
     const auto fingerprint = number<std::uint64_t>(value("fingerprint"));
     const auto count = number<std::size_t>(value("moves"));
@@ -107,7 +121,7 @@ std::optional<SavedGame> fromText(const std::string& text) {
         return std::nullopt;
     }
     SavedGame game;
-    game.settings = {*mode, people, *players, *rounds, *level};
+    game.settings = {*mode, people, *players, *rounds, *level, cash, auctions};
     game.seed = *seed;
     game.fingerprint = *fingerprint;
     game.savedAt = *savedAt;

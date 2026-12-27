@@ -83,6 +83,48 @@ TEST_CASE("A loaded game continues exactly like the original") {
     }
 }
 
+TEST_CASE("House rules are part of a saved game") {
+    for (const Mode mode : {Mode::Quick, Mode::Standard}) {
+        GameSettings settings = settingsFor(mode, 3);
+        settings.startingCash = 321;
+        settings.auctions = mode == Mode::Quick;
+        Session original{Logger{}};
+        original.start(settings, 3);
+        playSteps(original, 20);
+        const std::string text = toText(original.save());
+        const auto saved = fromText(text);
+        REQUIRE(saved);
+        CHECK(saved->settings.startingCash == 321);
+        CHECK(saved->settings.auctions == (mode == Mode::Quick));
+        Session copy{Logger{}};
+        copy.load(*saved);
+        CHECK(withoutVersion(copy.json()) == withoutVersion(original.json()));
+
+        const auto changed = [&text](const std::string& from, const std::string& to) {
+            std::string other = text;
+            REQUIRE(other.find(from) != std::string::npos);
+            return fromText(other.replace(other.find(from), from.size(), to));
+        };
+        CHECK_FALSE(changed("cash 321", "cash 9"));
+        CHECK_FALSE(changed("cash 321", "cash many"));
+        CHECK_FALSE(changed(mode == Mode::Quick ? "auctions on" : "auctions off", "auctions maybe"));
+    }
+}
+
+TEST_CASE("Saved games of version 1.0 follow the usual rules") {
+    Session session{Logger{}};
+    session.start(settingsFor(Mode::Standard, 4), 4);
+    playSteps(session, 30);
+    std::string text = toText(session.save());
+    text.replace(text.find("save 3"), 6, "save 2");
+    const std::string added = "cash 1500\nauctions on\n";
+    text.erase(text.find(added), added.size());
+    REQUIRE(fromText(text));
+    Session copy{Logger{}};
+    copy.load(*fromText(text));
+    CHECK(withoutVersion(copy.json()) == withoutVersion(session.json()));
+}
+
 TEST_CASE("Mortgages and sales are part of a saved game") {
     int mortgages = 0;
     int redeemed = 0;
@@ -138,7 +180,7 @@ TEST_CASE("Damaged and changed saved games are refused") {
         REQUIRE(at != std::string::npos);
         return copy.replace(at, from.size(), to);
     };
-    CHECK_FALSE(fromText(changed("florin-trust-save 2", "florin-trust-save 3")));
+    CHECK_FALSE(fromText(changed("florin-trust-save 3", "florin-trust-save 4")));
     CHECK_FALSE(fromText(changed("board standard", "board round")));
     CHECK_FALSE(fromText(changed("moves ", "moves 9")));
     CHECK_FALSE(fromText("not a saved game"));

@@ -1,0 +1,35 @@
+FLORIN TRUST
+
+A property trading game for 2 to 6 players, played in your web browser.
+
+
+START
+
+  Windows   Open florin-trust.exe.
+  macOS     Open florin-trust.
+  Linux     Run ./florin-trust in a terminal.
+
+Unpack the whole folder first. A small text window opens, and then the game
+opens in your browser. Keep the text window open while you play.
+To stop, choose Menu > Quit in the game.
+
+
+THE FIRST TIME, YOUR COMPUTER MAY WARN YOU
+
+The program is not signed, because a certificate costs money every year.
+Only continue if you got it from someone you trust.
+
+  Windows   In the blue window, choose "More info", then "Run anyway".
+  macOS     Close the warning. Open System Settings > Privacy & Security,
+            scroll down and choose "Open Anyway".
+
+
+GOOD TO KNOW
+
+  - Nothing is installed, and nothing leaves your computer.
+  - The rules are in the game, under Rules.
+  - Your game is saved automatically.
+
+Florin Trust is free software under the GNU GPL, version 3 or later, without
+any warranty. See LICENSE.txt. Source code and news:
+https://github.com/devpacah/florin-trust
