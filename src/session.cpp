@@ -33,11 +33,11 @@ std::string checkedName(const std::string& text) {
 }  // namespace
 
 CpuStyle cpuStyle(Mode mode, Level level) {
-    const int reserve = mode == Mode::Quick ? 30 : 100;
+    const bool quick = mode == Mode::Quick;
     switch (level) {
         case Level::Easy: return {0, 25};
-        case Level::Normal: return {reserve, 60};
-        case Level::Hard: return {reserve, 100};
+        case Level::Normal: return {quick ? 30 : 100, 60};
+        case Level::Hard: return {quick ? 30 : 400, 100};
     }
     return {};
 }
@@ -57,6 +57,9 @@ GameConfig makeConfig(const GameSettings& settings) {
         config.startBonus = 200;
         config.seatBonus = 0;
         config.buildOnLanding = false;
+        config.auctions = true;
+        config.trading = true;
+        config.prison = true;
     }
     if (settings.withHuman) {
         config.players.push_back({checkedName(settings.name), true});

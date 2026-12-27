@@ -2,13 +2,15 @@
 
 const byId = (id) => document.getElementById(id);
 const PIPS = { 0: [], 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
-const TYPE_NAMES = { start: "Start", rest: "Rest", economy: "Economy", standard: "Standard", luxury: "Luxury", street: "Street", gate: "Gate", utility: "Utility", tax: "Tax" };
+const TYPE_NAMES = { start: "Start", rest: "Rest", economy: "Economy", standard: "Standard", luxury: "Luxury", street: "Street", gate: "Gate", utility: "Utility", tax: "Tax", fortune: "Card", council: "Card", prison: "Prison", arrest: "Go to prison" };
 
 let state = { phase: "none" };
 let paused = false;
 let busy = false;
 let selected = null;
 let timer = 0;
+let seen = -1;  // id of the last event already shown
+let news = [];  // cards and trade answers since the last move
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -26,7 +28,8 @@ function button(text, onClick, primary) {
 }
 
 const florins = (n) => `${n} florin${n === 1 ? "" : "s"}`;
-const isHumanTurn = () => state.players[state.current].human;
+// The player who must act: in auctions and trades it can be someone else's turn.
+const isHumanTurn = () => state.players[state.actor].human;
 
 // Square 0 is the bottom right corner; play runs left, up, right and down.
 function gridPosition(index) {
@@ -48,11 +51,11 @@ async function request(path, params) {
   return body;
 }
 
-async function move(path, params = {}) {
+async function move(path, params = {}, onProblem = showProblem) {
   if (busy) return;
   busy = true;
   clearTimeout(timer);
-  for (const node of byId("actions").children) node.disabled = true;
+  for (const node of byId("actions").querySelectorAll("button, input")) node.disabled = true;
   let problem = "";
   try {
     state = await request(path, { version: state.version, ...params });
@@ -61,7 +64,7 @@ async function move(path, params = {}) {
   }
   busy = false;
   if (problem) {
-    showProblem(problem);
+    onProblem(problem);
     return;
   }
   render();
@@ -75,9 +78,11 @@ function showProblem(text) {
 
 function scheduleComputer() {
   clearTimeout(timer);
-  const waiting = state.phase === "roll" && !isHumanTurn();
+  const waiting = state.phase !== "over" && !isHumanTurn();
   if (!waiting || paused || busy || document.querySelector("dialog[open]")) return;
-  timer = setTimeout(() => move("/api/cpu"), Number(byId("speed").value));
+  const speed = Number(byId("speed").value);
+  const delay = news.length ? speed * 3 : state.phase === "bid" ? speed / 2 : speed;
+  timer = setTimeout(() => move("/api/cpu"), delay);
 }
 
 function rentText(square) {
@@ -96,7 +101,10 @@ function renderBoard() {
   board.querySelectorAll(".square").forEach((node) => node.remove());
   const focus = state.players[state.current].position;
   state.squares.forEach((square, index) => {
-    const node = el("button", `square ${square.type}${square.property ? " property" : ""}${square.group < 0 ? "" : ` g${square.group}`}`);
+    const node = el("button", `square ${square.type}`);
+    if (square.property) node.classList.add("property");
+    else if (square.type !== "start" && square.type !== "tax") node.classList.add("rest");
+    if (square.group >= 0) node.classList.add(`g${square.group}`);
     node.type = "button";
     const [row, column] = gridPosition(index);
     node.style.gridArea = `${row} / ${column}`;
@@ -150,7 +158,7 @@ function rentName(square, level) {
 
 function renderCard() {
   const card = byId("card");
-  const deciding = state.phase === "buy" || state.phase === "build";
+  const deciding = ["buy", "build", "bid"].includes(state.phase);
   const index = selected !== null ? selected : deciding ? state.players[state.current].position : null;
   card.hidden = index === null || !state.squares[index].property;
   if (card.hidden) return;
@@ -186,6 +194,7 @@ function renderTurn() {
   const player = state.players[state.current];
   const square = state.squares[player.position];
   const latest = state.events.filter((event) => event.kind !== "round").slice(-1)[0];
+  const me = state.players[state.actor];
   let message = latest ? latest.text : "";
   const actions = [];
 
@@ -197,8 +206,24 @@ function renderTurn() {
     actions.push(button("New game", openMenu, true));
   } else if (isHumanTurn()) {
     if (state.phase === "roll") {
-      message = state.buildable.length ? "Your turn. You can build on the marked squares first." : "Your turn.";
+      if (player.prisonTurn) {
+        message = `You are in prison. Roll a double to leave: try ${player.prisonTurn} of 3.`;
+      } else {
+        message = state.buildable.length ? "Your turn. You can build on the marked squares first." : "Your turn.";
+      }
       actions.push(button("Roll dice", () => move("/api/roll"), true));
+      if (player.prisonTurn && player.prisonCards) actions.push(button("Use card", () => move("/api/prison", { how: "card" })));
+      if (player.prisonTurn && player.cash >= 50) actions.push(button("Pay 50", () => move("/api/prison", { how: "fine" })));
+      if (state.canTrade) actions.push(button("Trade", openTrade));
+    } else if (state.phase === "bid") {
+      const { square: index, bid, leader, minimum } = state.auction;
+      message = `Auction: ${state.squares[index].name}. `
+        + (leader < 0 ? "No bids yet." : `${state.players[leader].name} bid ${florins(bid)}.`) + ` You have ${me.cash}.`;
+      actions.push(bidForm(minimum, me.cash));
+    } else if (state.phase === "trade") {
+      message = latest.text;
+      actions.push(button("Accept", () => move("/api/answer", { choice: "yes" }), true));
+      actions.push(button("Refuse", () => move("/api/answer", { choice: "no" })));
     } else {
       const thing = state.phase === "buy" ? `Buy ${square.name}`
         : square.level === 0 ? `Build a house on ${square.name}` : `Build a hotel on ${square.name}`;
@@ -207,10 +232,72 @@ function renderTurn() {
       actions.push(button("No, thanks", () => move("/api/decide", { choice: "no" })));
     }
   }
-  byId("message").textContent = message;
+  byId("message").textContent = [...news.filter((text) => text !== message), message].join(" ");
   byId("actions").replaceChildren(...actions);
-  if (actions.length && !document.querySelector("dialog[open]")) actions[0].focus({ preventScroll: true });
+  const first = byId("actions").querySelector("button, input");
+  // No preselected answer to a trade: Enter must not accept it by accident.
+  if (first && state.phase !== "trade" && !document.querySelector("dialog[open]")) first.focus({ preventScroll: true });
 }
+
+function bidForm(minimum, cash) {
+  const form = el("form", "bid");
+  const amount = el("input");
+  Object.assign(amount, { type: "number", min: minimum, max: cash, step: 1, value: minimum, required: true });
+  amount.setAttribute("aria-label", "Your bid in florins");
+  const submit = el("button", "primary", "Bid");
+  form.append(amount, submit, button("Pass", () => move("/api/pass")));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    move("/api/bid", { amount: amount.value });
+  });
+  return form;
+}
+
+function goods(id, owner) {
+  const items = state.squares.flatMap((square, index) => {
+    if (square.owner !== owner || !square.tradable) return [];
+    const label = el("label");
+    const box = el("input");
+    Object.assign(box, { type: "checkbox", value: index });
+    label.append(box, el("i", `swatch g${square.group}`), el("span", "", square.name), el("small", "", square.price));
+    return [label];
+  });
+  byId(id).replaceChildren(...(items.length ? items : [el("p", "hint", "No properties to trade.")]));
+}
+
+function fillTrade() {
+  const to = Number(byId("trade-to").value);
+  goods("give", state.actor);
+  goods("take", to);
+  byId("give-cash").max = state.players[state.actor].cash;
+  byId("take-cash").max = state.players[to].cash;
+  byId("give-cash").value = byId("take-cash").value = 0;
+  byId("trade-error").textContent = "";
+}
+
+function openTrade() {
+  byId("trade-to").replaceChildren(...state.order.filter((id) => id !== state.actor && !state.players[id].bankrupt).map((id) => {
+    const option = el("option", "", `${state.players[id].name} (${florins(state.players[id].cash)})`);
+    option.value = id;
+    return option;
+  }));
+  fillTrade();
+  byId("trade").showModal();
+}
+
+byId("trade-to").addEventListener("change", fillTrade);
+byId("close-trade").addEventListener("click", () => byId("trade").close());
+byId("trade-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const chosen = (id) => [...byId(id).querySelectorAll(":checked")].map((box) => box.value).join(",");
+  let problem = "";
+  await move("/api/trade", {
+    to: byId("trade-to").value, give: chosen("give"), take: chosen("take"),
+    cash: Number(byId("give-cash").value) - Number(byId("take-cash").value),
+  }, (text) => { problem = text; });
+  byId("trade-error").textContent = problem;
+  if (!problem) byId("trade").close();
+});
 
 function renderPlayers() {
   byId("players").replaceChildren(...state.order.map((id) => {
@@ -220,8 +307,9 @@ function renderPlayers() {
     if (id === state.current && state.phase !== "over") item.classList.add("current");
     const count = state.squares.filter((square) => square.owner === id).length;
     item.append(token(id), el("span", "", player.name), el("span", "cash", player.bankrupt ? "" : florins(player.cash)));
+    const extras = (player.prisonTurn ? ", in prison" : "") + (player.prisonCards ? ", prison card" : "");
     item.append(el("small", "", player.bankrupt ? "Bankrupt"
-      : `${count} ${count === 1 ? "property" : "properties"}, total ${player.score}`));
+      : `${count} ${count === 1 ? "property" : "properties"}, total ${player.score}${extras}`));
     return item;
   }));
 }
@@ -229,14 +317,16 @@ function renderPlayers() {
 function renderLog() {
   const log = byId("log");
   log.replaceChildren(...state.events.map((event) => {
-    const kind = event.kind === "round" ? "round-start" : event.kind;
-    return el("li", kind, event.text);
+    return el("li", `event-${event.kind}`, event.text);
   }));
   log.scrollTop = log.scrollHeight;
 }
 
 function render() {
   if (state.phase === "none") return;
+  const isNew = (event) => event.id > seen && ["card", "trade"].includes(event.kind);
+  news = state.events.filter(isNew).map((event) => event.text);
+  seen = state.events.length ? state.events[state.events.length - 1].id : -1;
   byId("round").textContent = `Round ${state.round} of ${state.maxRounds}`;
   byId("pause").disabled = state.phase === "over";
   renderBoard();
@@ -275,6 +365,7 @@ byId("new-game").addEventListener("submit", async (event) => {
   try {
     state = await request("/api/new", Object.fromEntries(data));
     selected = null;
+    seen = -1;
     setPaused(false);
     busy = false;
     byId("menu").close();
@@ -307,7 +398,7 @@ byId("open-rules").addEventListener("click", () => {
 });
 byId("close-rules").addEventListener("click", () => byId("rules").close());
 byId("menu").addEventListener("cancel", (event) => { if (state.phase === "none") event.preventDefault(); });
-for (const id of ["menu", "rules"]) byId(id).addEventListener("close", () => { if (state.phase !== "none") scheduleComputer(); });
+for (const id of ["menu", "rules", "trade"]) byId(id).addEventListener("close", () => { if (state.phase !== "none") scheduleComputer(); });
 byId("quit").addEventListener("click", async () => {
   try { await request("/api/quit", {}); } catch (error) { /* already stopped */ }
   document.body.replaceChildren(el("p", "goodbye", "Florin Trust has stopped. You can close this tab."));

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FlorinTrust VERSION 0.3.0 LANGUAGES CXX)
+project(FlorinTrust VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,7 +26,8 @@ if(FLORIN_SANITIZE)
 endif()
 
 # Game rules. No input, output or networking in here.
-add_library(engine STATIC src/random.cpp src/board.cpp src/game.cpp src/event_text.cpp)
+add_library(engine STATIC src/random.cpp src/board.cpp src/cards.cpp src/game.cpp src/cpu.cpp
+                          src/event_text.cpp)
 target_include_directories(engine PUBLIC src)
 target_link_libraries(engine PRIVATE warnings)
 
@@ -53,12 +54,11 @@ target_link_libraries(florin-trust PRIVATE webapp warnings)
 
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(florin-tests tests/main.cpp tests/engine_tests.cpp tests/standard_tests.cpp
+  add_executable(florin-tests tests/main.cpp tests/engine_tests.cpp tests/standard_tests.cpp tests/turn_tests.cpp
                                tests/full_game_tests.cpp tests/web_tests.cpp)
   target_include_directories(florin-tests SYSTEM PRIVATE third_party/doctest)
   target_link_libraries(florin-tests PRIVATE webapp warnings)
-  add_test(NAME engine COMMAND florin-tests --test-suite=engine)
-  add_test(NAME full-games COMMAND florin-tests --test-suite=full-games)
-  add_test(NAME balance COMMAND florin-tests --test-suite=balance)
-  add_test(NAME web COMMAND florin-tests --test-suite=web)
+  foreach(suite engine random-moves full-games balance standard-easy standard-normal standard-hard standard-balance web)
+    add_test(NAME ${suite} COMMAND florin-tests --test-suite=${suite})
+  endforeach()
 endif()

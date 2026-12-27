@@ -50,7 +50,7 @@
       <fieldset>
         <legend>Board</legend>
         <label class="choice"><input type="radio" name="board" value="quick" checked> <span><b>Quick</b> 28 squares, small sums</span></label>
-        <label class="choice"><input type="radio" name="board" value="standard"> <span><b>Standard</b> 40 squares, full groups, houses and hotels</span></label>
+        <label class="choice"><input type="radio" name="board" value="standard"> <span><b>Standard</b> 40 squares, trading, auctions and cards</span></label>
       </fieldset>
       <fieldset>
         <legend>Game</legend>
@@ -88,6 +88,30 @@
     </form>
   </dialog>
 
+  <dialog id="trade" aria-labelledby="trade-title">
+    <form id="trade-form">
+      <h2 id="trade-title">Offer a trade</h2>
+      <label class="field">Trade with <select id="trade-to"></select></label>
+      <div class="sides">
+        <fieldset>
+          <legend>You give</legend>
+          <div id="give" class="goods"></div>
+          <label class="field">Florins <input id="give-cash" type="number" min="0" step="1" value="0" required></label>
+        </fieldset>
+        <fieldset>
+          <legend>You get</legend>
+          <div id="take" class="goods"></div>
+          <label class="field">Florins <input id="take-cash" type="number" min="0" step="1" value="0" required></label>
+        </fieldset>
+      </div>
+      <p id="trade-error" class="error" role="alert"></p>
+      <div class="buttons">
+        <button class="primary" type="submit">Send offer</button>
+        <button id="close-trade" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="rules" aria-labelledby="rules-title">
     <h2 id="rules-title">Rules</h2>
     <details id="rules-quick" open>
@@ -99,7 +123,7 @@
       <li>Land on a free property to buy it. Land on it again to build a house, then a hotel.</li>
       <li>Land on another player's property and you pay rent. Houses and hotels raise it.</li>
       <li>If you cannot pay the rent, you are bankrupt and your properties become free.</li>
-      <li>The last player left wins. If the rounds run out first, the highest total wins: cash plus the price paid for properties and buildings you own.</li>
+      <li>The last player left wins. If the rounds run out first, the highest total wins: cash plus the price of your properties and buildings.</li>
     </ul>
     <table>
       <thead><tr><th>Florins</th><th>Economy</th><th>Standard</th><th>Luxury</th></tr></thead>
@@ -117,17 +141,22 @@
       <summary>Standard</summary>
       <ul>
         <li>Everyone starts with 1500 florins. Passing or landing on the start pays 200.</li>
-        <li>Land on a free property to buy it. Land on another player's property and you pay rent.</li>
+        <li>Land on a free property to buy it. If you do not, it is auctioned: everyone may bid, in steps of at least 10.</li>
+        <li>Land on another player's property and you pay rent.</li>
+        <li>Before you roll, you can offer another player a trade of properties and money. Streets cannot be traded while their group has buildings.</li>
         <li>Own every street of one colour and the rent on its empty streets doubles.</li>
         <li>Then you can build, before you roll the dice. Build evenly: no street may be more than one building ahead of its group.</li>
         <li>After four houses comes a hotel. The bank has 32 houses and 12 hotels.</li>
         <li>Gates charge 25, 50, 100 or 200, depending on how many the owner has.</li>
         <li>Utilities charge 4 times the dice, or 10 times if one player owns both.</li>
+        <li>A double gives you another roll. The third double in a row sends you to prison.</li>
+        <li>In prison you can pay 50, use a card or roll a double. After the third failed roll you must pay. You still collect rent.</li>
+        <li>On Fortune and Council you draw a card.</li>
         <li>Tax squares charge the amount shown on them.</li>
         <li>If you cannot pay, you are bankrupt and your properties become free.</li>
-        <li>The last player left wins. If the rounds run out first, the highest total wins: cash plus the price paid for properties and buildings.</li>
+        <li>The last player left wins. If the rounds run out first, the highest total wins: cash plus the price of your properties and buildings.</li>
       </ul>
-      <p>Select a square on the board to see its rents. Cards and the prison are not in the game yet, so nothing happens on Fortune, Council, Prison, Piazza and Arrest.</p>
+      <p>Select a square on the board to see its rents.</p>
     </details>
     <div class="buttons"><button id="close-rules" type="button" class="primary">Close</button></div>
   </dialog>

@@ -22,7 +22,7 @@ Then start `build/florin-trust` (with Visual Studio: `build\Release\florin-trust
 - Land on a free property to buy it. Land on it again to build a house, and again for a hotel.
 - Landing on another player's property costs rent. Houses and hotels raise it.
 - A player who cannot pay gives up their remaining cash and goes bankrupt. Their properties become free.
-- The last player left wins. If the rounds run out first, the highest total wins: cash plus the price paid for the properties and buildings still owned. Ties share the win.
+- The last player left wins. If the rounds run out first, the highest total wins: cash plus the price of the properties and buildings still owned. Ties share the win.
 
 | Property | Count | Price | House | Hotel | Rent, empty | Rent, house | Rent, hotel |
 |---|---|---|---|---|---|---|---|
@@ -34,14 +34,18 @@ Then start `build/florin-trust` (with Visual Studio: `build\Release\florin-trust
 
 The turn order, the start square, buying and the winner work as in the Quick game. These rules are different:
 
-- 40 squares in a fixed order: 22 streets in 8 colour groups, 4 gates, 2 utilities, 2 taxes, the start and 9 squares where nothing happens yet.
+- 40 squares in a fixed order: 22 streets in 8 colour groups, 4 gates, 2 utilities, 2 taxes, 6 card squares and the 4 corners.
 - Everyone starts with 1500 florins. Passing or landing on the start pays 200.
-- Owning every street of a colour doubles the rent on its empty streets.
-- With a full colour group you can build before you roll. Build evenly: no street may be more than one building ahead of its group. After four houses comes a hotel.
+- **Auctions:** a property that its visitor does not buy goes to the highest bidder. Everyone may bid, also the visitor. Each bid is at least 10 higher than the last one.
+- **Trading:** before you roll, you can offer another player any mix of properties and money. Computers make offers too. A street cannot be traded while its group has buildings.
+- **Groups:** owning every street of a colour doubles the rent on its empty streets, and lets you build before you roll. Build evenly: no street may be more than one building ahead of its group. After four houses comes a hotel.
 - The bank has 32 houses and 12 hotels. A hotel gives four houses back.
 - Gates cost 200 and charge 25, 50, 100 or 200, depending on how many the owner has.
 - Utilities cost 150 and charge 4 times the dice, or 10 times if one player owns both.
 - The Tithe costs 200 and the Silk Tax 100.
+- **Doubles** give another roll. The third double in a row leads to prison.
+- **Prison:** the Arrest square, some cards and the third double send you there, without passing the start. To leave, pay 50, use a card or roll a double. After the third failed roll you must pay. You still collect rent, bid and trade.
+- **Cards:** Fortune and Council have 16 cards each. If a card makes the others pay you, a player with too little money gives what they have.
 
 Select a street on the board to see its price and rents.
 
@@ -53,7 +57,7 @@ Select a street on the board to see its price and rents.
 | Normal | Buys or builds 60% of the time, and keeps a reserve |
 | Hard | Always buys or builds, and keeps a reserve |
 
-The reserve is 30 florins on the Quick board and 100 on the Standard board.
+The reserve is 30 florins on the Quick board. On the Standard board it is 100 for Normal and 400 for Hard. All levels judge bids and trades the same way: complete groups are worth more, and helping a rival counts against a trade.
 
 ## Settings
 
@@ -85,7 +89,8 @@ With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour ch
 
 | Files | Purpose |
 |---|---|
-| `src/random`, `src/board`, `src/game` | The rules. They show nothing and ask nothing |
+| `src/random`, `src/board`, `src/cards`, `src/game` | The rules. They show nothing and ask nothing |
+| `src/cpu` | The decisions of computer players |
 | `src/event_text` | One English sentence for each game event |
 | `src/session`, `src/logger`, `src/json` | The current game, its log file and its data for the page |
 | `src/web_server`, `src/main` | Local web server and program options |
@@ -94,11 +99,10 @@ With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour ch
 
 ## Known limitations
 
-- The first player still has a small advantage: about 30% of wins with four Hard players, instead of 25%.
-- Most games are decided by the round limit, not by the last player standing.
-- The Standard game has no cards, prison, extra roll for doubles, mortgages, auctions or trading yet.
-- Without trading, nobody completes a colour group in about half of the 50-round Standard games.
-- Computer levels differ in how often they spend. They do not plan for colour groups.
+- On the Quick board the first player still has a small advantage: about 30% of wins with four Hard players, instead of 25%.
+- Most Quick games are decided by the round limit. Standard games usually end by themselves after about 30 rounds.
+- The Standard game has no mortgages, and buildings cannot be sold, so a player who cannot pay is bankrupt at once. Their properties become free instead of going to the creditor.
+- Prison cards cannot be traded.
 - Games cannot be saved. Reloading the page is safe, but quitting the program ends the game.
 - One game runs at a time.
 

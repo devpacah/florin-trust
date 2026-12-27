@@ -21,7 +21,7 @@ Game::Game(GameConfig config, Board board, std::unique_ptr<Random> random)
     std::vector<int> everyone;
     for (const PlayerSetup& setup : config_.players) {
         everyone.push_back(static_cast<int>(players_.size()));
-        players_.push_back({setup.name, setup.human, config_.startingCash, 0, false});
+        players_.push_back({setup.name, setup.human, config_.startingCash});
     }
     order_ = rollForOrder(everyone);
     // Early players claim squares first, so later ones start with more cash.
@@ -79,40 +79,90 @@ const Square& Game::currentSquare() const {
     return board_[static_cast<std::size_t>(at(currentPlayer()).position)];
 }
 
+int Game::actor() const {
+    if (phase_ == Phase::AwaitBid) {
+        return auction_.bidders.front();
+    }
+    return phase_ == Phase::AwaitTrade ? trade_.to : currentPlayer();
+}
+
 void Game::roll() {
     if (phase_ != Phase::AwaitRoll) {
         throw std::logic_error("It is not time to roll the dice.");
     }
     const int id = currentPlayer();
     Player& player = at(id);
-    const int size = static_cast<int>(board_.size());
-
     lastDice_ = rollDice();
-    const int target = player.position + lastDice_.total();
-    player.position = target % size;
+    const bool isDouble = config_.prison && lastDice_.first == lastDice_.second;
 
-    Event moved{EventType::Moved, id, player.position};
+    const auto addRoll = [this, id, &player](EventType type) {
+        Event event{type, id, player.position};
+        event.dice = lastDice_;
+        add(event);
+    };
+    if (player.prisonTurn > 0) {
+        if (isDouble) {
+            player.prisonTurn = 0;  // no extra roll for this double
+            addRoll(EventType::LeftByDouble);
+        } else {
+            addRoll(EventType::StayedInPrison);
+            if (player.prisonTurn < 3) {
+                ++player.prisonTurn;
+                finishTurn();
+                return;
+            }
+            if (!pay(prisonFine, -1, EventType::Paid)) {
+                finishTurn();
+                return;
+            }
+            player.prisonTurn = 0;
+        }
+    } else if (isDouble) {
+        if (++doubles_ == 3) {
+            addRoll(EventType::ThirdDouble);
+            arrest();
+            finishTurn();
+            return;
+        }
+        extraRoll_ = true;
+    }
+
+    const int size = static_cast<int>(board_.size());
+    const int target = player.position + lastDice_.total();
+    Event moved{EventType::Moved, id, target % size};
     moved.dice = lastDice_;
     add(moved);
-
-    if (target >= size) {
-        player.cash += config_.startBonus;
-        add({EventType::StartBonus, id, player.position, config_.startBonus});
-    }
+    moveTo(target % size, true);
     resolveSquare();
 }
 
-void Game::resolveSquare() {
+// A lower square number means that the player passed the start.
+void Game::moveTo(int square, bool collectAtStart) {
+    const int id = currentPlayer();
+    const bool passedStart = square <= at(id).position;
+    at(id).position = square;
+    if (passedStart && collectAtStart) {
+        at(id).cash += config_.startBonus;
+        add({EventType::StartBonus, id, square, config_.startBonus});
+    }
+}
+
+void Game::resolveSquare(CardRent cardRent) {
     const int id = currentPlayer();
     Square& square = currentSquare();
 
     if (square.type == SquareType::Tax) {
-        pay(square.price, -1);
+        pay(square.price, -1, EventType::TaxPaid);
         finishTurn();
+    } else if (config_.prison && square.type == SquareType::Arrest) {
+        arrest();
+        finishTurn();
+    } else if (config_.prison && (square.type == SquareType::Fortune || square.type == SquareType::Council)) {
+        drawCard(square.type == SquareType::Fortune ? fortuneDeck : councilDeck);
     } else if (square.isProperty() && !square.owner) {
         offer(square.price, Phase::AwaitBuy);
     } else if (square.isProperty() && *square.owner != id) {
-        payRent(square);
+        payRent(square, cardRent);
         finishTurn();
     } else if (square.isProperty() && config_.buildOnLanding && square.level < square.maxLevel()) {
         offer(square.buildPrice, Phase::AwaitBuild);
@@ -122,11 +172,128 @@ void Game::resolveSquare() {
     }
 }
 
+void Game::arrest() {
+    Player& player = at(currentPlayer());
+    player.position = nextSquare(SquareType::Prison);
+    player.prisonTurn = 1;
+    extraRoll_ = false;
+    add({EventType::Arrested, currentPlayer(), player.position});
+}
+
+void Game::leavePrison(bool withCard) {
+    const int id = currentPlayer();
+    Player& player = at(id);
+    if (phase_ != Phase::AwaitRoll || player.prisonTurn == 0) {
+        throw std::logic_error("You are not in prison.");
+    }
+    if (withCard) {
+        if (player.prisonCards.empty()) {
+            throw std::logic_error("You have no card to leave the prison.");
+        }
+        player.prisonCards.pop_back();
+        add({EventType::LeftByCard, id, player.position});
+    } else {
+        if (player.cash < prisonFine) {
+            throw std::logic_error("You cannot afford the fine.");
+        }
+        pay(prisonFine, -1, EventType::Paid);
+    }
+    player.prisonTurn = 0;
+}
+
+int Game::nextSquare(SquareType type) const {
+    const std::size_t size = board_.size();
+    const auto from = static_cast<std::size_t>(at(currentPlayer()).position);
+    for (std::size_t step = 1; step <= size; ++step) {
+        if (board_[(from + step) % size].type == type) {
+            return static_cast<int>((from + step) % size);
+        }
+    }
+    throw std::logic_error("The board has no such square.");
+}
+
+// Taking a random card from those left is the same as shuffling the deck first.
+void Game::drawCard(int deck) {
+    std::vector<int>& left = decks_.at(static_cast<std::size_t>(deck));
+    const std::vector<Card>& all = cards(deck);
+    if (left.empty()) {
+        const bool kept = std::any_of(players_.begin(), players_.end(), [deck](const Player& player) {
+            return std::count(player.prisonCards.begin(), player.prisonCards.end(), deck) > 0;
+        });
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            if (!kept || all[i].action != CardAction::PrisonCard) {
+                left.push_back(static_cast<int>(i));
+            }
+        }
+    }
+    const auto drawn = left.begin() + random_->between(0, static_cast<int>(left.size()) - 1);
+    const int number = *drawn;
+    left.erase(drawn);
+    add({EventType::CardDrawn, currentPlayer(), at(currentPlayer()).position, number, 0, deck});
+    playCard(all[static_cast<std::size_t>(number)], deck);
+}
+
+void Game::playCard(const Card& card, int deck) {
+    const int id = currentPlayer();
+    const auto go = [this, id](int square, bool collectAtStart, CardRent cardRent) {
+        add({EventType::CardMoved, id, square});
+        moveTo(square, collectAtStart);
+        resolveSquare(cardRent);
+    };
+    switch (card.action) {
+        case CardAction::MoveTo: go(card.value, true, CardRent::None); return;
+        case CardAction::MoveBack: {
+            const int size = static_cast<int>(board_.size());
+            go((at(id).position - card.value + size) % size, false, CardRent::None);
+            return;
+        }
+        case CardAction::NextGate: go(nextSquare(SquareType::Gate), true, CardRent::DoubleGate); return;
+        case CardAction::NextUtility: go(nextSquare(SquareType::Utility), true, CardRent::TenTimesDice); return;
+        case CardAction::Arrest: arrest(); break;
+        case CardAction::PrisonCard: at(id).prisonCards.push_back(deck); break;
+        case CardAction::Receive:
+            at(id).cash += card.value;
+            add({EventType::Received, id, at(id).position, card.value});
+            break;
+        case CardAction::Pay: pay(card.value, -1, EventType::Paid); break;
+        case CardAction::PayEach:
+            for (int other : order_) {
+                if (other != id && !at(other).bankrupt && !pay(card.value, other, EventType::Paid)) {
+                    break;
+                }
+            }
+            break;
+        case CardAction::CollectEach:
+            for (int other : order_) {
+                const int amount = std::min(card.value, at(other).cash);
+                if (other != id && amount > 0) {
+                    at(other).cash -= amount;
+                    at(id).cash += amount;
+                    add({EventType::Received, id, at(id).position, amount, 0, other});
+                }
+            }
+            break;
+        case CardAction::Repairs: {
+            int due = 0;
+            for (const Square& square : board_) {
+                if (square.owner == id) {
+                    due += square.hasHotel() ? card.hotelValue : square.level * card.value;
+                }
+            }
+            if (due > 0) {
+                pay(due, -1, EventType::Paid);
+            }
+            break;
+        }
+    }
+    finishTurn();
+}
+
 void Game::offer(int price, Phase next) {
     const int id = currentPlayer();
     if (at(id).cash < price) {
         add({EventType::CannotAfford, id, at(id).position, price});
-        finishTurn();
+        notBought();
         return;
     }
     phase_ = next;
@@ -153,7 +320,10 @@ void Game::decide(bool accept) {
 
     if (!accept) {
         add({EventType::Declined, id, player.position, price});
-    } else if (phase_ == Phase::AwaitBuy) {
+        notBought();
+        return;
+    }
+    if (phase_ == Phase::AwaitBuy) {
         player.cash -= price;
         square.owner = id;
         add({EventType::Bought, id, player.position, price});
@@ -163,6 +333,126 @@ void Game::decide(bool accept) {
         add({EventType::Built, id, player.position, price, 0, -1, square.hasHotel()});
     }
     finishTurn();
+}
+
+void Game::notBought() {
+    const int square = at(currentPlayer()).position;
+    if (!config_.auctions || currentSquare().owner) {
+        finishTurn();
+        return;
+    }
+    // The next player starts; the one who did not buy may bid too, as the last.
+    auction_ = {square};
+    for (std::size_t i = 1; i <= order_.size(); ++i) {
+        const int id = order_[(turn_ + i) % order_.size()];
+        if (!at(id).bankrupt) {
+            auction_.bidders.push_back(id);
+        }
+    }
+    add({EventType::AuctionStarted, -1, square});
+    continueAuction();
+}
+
+void Game::bid(int amount) {
+    if (phase_ != Phase::AwaitBid) {
+        throw std::logic_error("There is no auction.");
+    }
+    const int id = actor();
+    if (amount < minimumBid() || amount > at(id).cash) {
+        throw std::logic_error("Bid at least " + std::to_string(minimumBid()) + " florins, and no more than you have.");
+    }
+    auction_.bid = amount;
+    auction_.leader = id;
+    std::rotate(auction_.bidders.begin(), auction_.bidders.begin() + 1, auction_.bidders.end());
+    add({EventType::Bid, id, auction_.square, amount});
+    continueAuction();
+}
+
+void Game::pass() {
+    if (phase_ != Phase::AwaitBid) {
+        throw std::logic_error("There is no auction.");
+    }
+    auction_.bidders.erase(auction_.bidders.begin());
+    continueAuction();
+}
+
+void Game::continueAuction() {
+    std::vector<int>& bidders = auction_.bidders;
+    // Players who cannot raise the bid drop out.
+    bidders.erase(std::remove_if(bidders.begin(), bidders.end(), [this](int id) {
+        return id != auction_.leader && at(id).cash < minimumBid();
+    }), bidders.end());
+
+    if (bidders.empty()) {
+        add({EventType::AuctionUnsold, -1, auction_.square});
+        finishTurn();
+    } else if (bidders.size() == 1 && bidders.front() == auction_.leader) {
+        at(auction_.leader).cash -= auction_.bid;
+        board_[static_cast<std::size_t>(auction_.square)].owner = auction_.leader;
+        add({EventType::AuctionWon, auction_.leader, auction_.square, auction_.bid});
+        finishTurn();
+    } else {
+        phase_ = Phase::AwaitBid;
+    }
+}
+
+bool Game::tradable(int index) const {
+    const Square& square = board_.at(static_cast<std::size_t>(index));
+    return square.owner && std::all_of(board_.begin(), board_.end(), [&square](const Square& other) {
+        return other.group != square.group || other.level == 0;
+    });
+}
+
+void Game::propose(const Trade& trade) {
+    if (!canTrade() || trade.from != currentPlayer()) {
+        throw std::logic_error("You can only propose a trade before you roll.");
+    }
+    const int count = static_cast<int>(players_.size());
+    if (trade.to < 0 || trade.to >= count || trade.to == trade.from || at(trade.to).bankrupt) {
+        throw std::logic_error("Choose another player to trade with.");
+    }
+    if (trade.give.empty() && trade.take.empty()) {
+        throw std::logic_error("A trade needs at least one property.");
+    }
+    const auto check = [this](const std::vector<int>& squares, int owner) {
+        for (int square : squares) {
+            const bool onBoard = square >= 0 && square < static_cast<int>(board_.size());
+            if (!onBoard || !tradable(square) || board_[static_cast<std::size_t>(square)].owner != owner ||
+                std::count(squares.begin(), squares.end(), square) != 1) {
+                throw std::logic_error("One of these properties cannot be traded.");
+            }
+        }
+    };
+    check(trade.give, trade.from);
+    check(trade.take, trade.to);
+    if (trade.cash > at(trade.from).cash || trade.cash < -at(trade.to).cash) {
+        throw std::logic_error("There is not enough money for this trade.");
+    }
+    trade_ = trade;
+    phase_ = Phase::AwaitTrade;
+    Event event{EventType::TradeOffered, trade.from, -1, 0, 0, trade.to};
+    event.trade = trade;
+    add(event);
+}
+
+void Game::answer(bool accept) {
+    if (phase_ != Phase::AwaitTrade) {
+        throw std::logic_error("There is no trade to answer.");
+    }
+    if (accept) {
+        for (int square : trade_.give) {
+            board_[static_cast<std::size_t>(square)].owner = trade_.to;
+        }
+        for (int square : trade_.take) {
+            board_[static_cast<std::size_t>(square)].owner = trade_.from;
+        }
+        at(trade_.from).cash -= trade_.cash;
+        at(trade_.to).cash += trade_.cash;
+    } else {
+        refused_.emplace_back(trade_, round_);
+    }
+    add({accept ? EventType::TradeAccepted : EventType::TradeRefused, trade_.to, -1, 0, 0, trade_.from});
+    phase_ = Phase::AwaitRoll;
 }
 
 int Game::groupCount(int player, int group) const {
@@ -239,65 +529,30 @@ void Game::build(int index) {
     add({EventType::Built, id, index, square.buildPrice, 0, -1, square.hasHotel()});
 }
 
-void Game::playCpuTurn() {
-    if (phase_ == Phase::Over || at(currentPlayer()).human) {
-        throw std::logic_error("It is not a computer player's turn.");
+void Game::payRent(const Square& square, CardRent cardRent) {
+    int due = rent(at(currentPlayer()).position);
+    if (square.type == SquareType::Utility) {
+        due = (cardRent == CardRent::TenTimesDice ? 10 : due) * lastDice_.total();
+    } else if (cardRent == CardRent::DoubleGate) {
+        due *= 2;
     }
-    cpuBuild();
-    roll();
-    if (phase_ == Phase::AwaitBuy || phase_ == Phase::AwaitBuild) {
-        decide(cpuCanSpend(decisionPrice()));
-    }
-}
-
-bool Game::cpuCanSpend(int price) {
-    const int id = currentPlayer();
-    const CpuStyle style = config_.players[static_cast<std::size_t>(id)].style;
-    if (at(id).cash - price < style.reserve) {
-        return false;
-    }
-    return style.chance >= 100 || random_->between(1, 100) <= style.chance;
-}
-
-// Builds where the rent grows most for the money, for as long as it can spend.
-void Game::cpuBuild() {
-    for (;;) {
-        int best = -1;
-        double bestGain = -1;
-        for (int index : buildable()) {
-            const Square& square = board_[static_cast<std::size_t>(index)];
-            const double gain = static_cast<double>(square.rents[static_cast<std::size_t>(square.level) + 1] - rent(index)) /
-                                square.buildPrice;
-            if (gain > bestGain) {
-                best = index;
-                bestGain = gain;
-            }
-        }
-        if (best < 0 || !cpuCanSpend(board_[static_cast<std::size_t>(best)].buildPrice)) {
-            return;
-        }
-        build(best);
-    }
-}
-
-void Game::payRent(const Square& square) {
-    const int due = rent(at(currentPlayer()).position);
-    pay(square.type == SquareType::Utility ? due * lastDice_.total() : due, *square.owner);
+    pay(due, *square.owner, EventType::RentPaid);
 }
 
 // Pays a player, or the bank if the creditor is -1.
-void Game::pay(int due, int creditor) {
+bool Game::pay(int due, int creditor, EventType type) {
     const int id = currentPlayer();
     Player& player = at(id);
     if (player.cash < due) {
         goBankrupt(creditor, due);
-        return;
+        return false;
     }
     player.cash -= due;
     if (creditor >= 0) {
         at(creditor).cash += due;
     }
-    add({creditor >= 0 ? EventType::RentPaid : EventType::TaxPaid, id, player.position, due, due, creditor});
+    add({type, id, player.position, due, due, creditor});
+    return true;
 }
 
 void Game::goBankrupt(int creditor, int due) {
@@ -309,6 +564,8 @@ void Game::goBankrupt(int creditor, int due) {
     }
     player.cash = 0;
     player.bankrupt = true;
+    player.prisonTurn = 0;
+    player.prisonCards.clear();
     for (Square& square : board_) {
         if (square.owner == id) {
             square.release();
@@ -337,6 +594,14 @@ void Game::finishTurn() {
         return;
     }
     phase_ = Phase::AwaitRoll;
+    const bool rollAgain = extraRoll_ && !at(currentPlayer()).bankrupt;
+    extraRoll_ = false;
+    if (rollAgain) {
+        add({EventType::ExtraRoll, currentPlayer()});
+        return;
+    }
+    doubles_ = 0;
+    proposed_ = false;
     do {
         ++turn_;
         if (turn_ == order_.size()) {

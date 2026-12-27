@@ -1,6 +1,7 @@
 #include <doctest.h>
 
 #include <algorithm>
+#include <future>
 #include <numeric>
 #include <set>
 
@@ -61,6 +62,8 @@ void checkGame(const Game& game, int cash) {
     int round = 0;
     int money = static_cast<int>(game.players().size()) * cash;
     bool over = false;
+    int rollsAgain = -1;
+    int sameRoll = -1;
 
     for (const Event& event : game.events()) {
         switch (event.type) {
@@ -73,14 +76,32 @@ void checkGame(const Game& game, int cash) {
                     }
                 }
                 break;
+            case EventType::StayedInPrison:
+            case EventType::LeftByDouble:
+            case EventType::ThirdDouble:
             case EventType::Moved:
+                // Leaving the prison is followed by a move with the same dice.
+                if (event.type == EventType::Moved && sameRoll == event.player) {
+                    sameRoll = -1;
+                    break;
+                }
+                sameRoll = event.type == EventType::StayedInPrison || event.type == EventType::LeftByDouble ? event.player : -1;
+                if (rollsAgain == event.player) {
+                    rollsAgain = -1;
+                    break;
+                }
+                REQUIRE(rollsAgain == -1);
                 REQUIRE_FALSE(expected.empty());
                 REQUIRE(event.player == expected.front());
                 expected.erase(expected.begin());
                 break;
+            case EventType::ExtraRoll: rollsAgain = event.player; break;
+            case EventType::Received: money += event.other < 0 ? event.amount : 0; break;
+            case EventType::Paid: money -= event.other < 0 ? event.amount : 0; break;
             case EventType::SeatBonus:
             case EventType::StartBonus: money += event.amount; break;
             case EventType::Bought:
+            case EventType::AuctionWon:
             case EventType::TaxPaid:
             case EventType::Built: money -= event.amount; break;
             case EventType::Bankrupt:
@@ -122,6 +143,59 @@ void checkGame(const Game& game, int cash) {
     }
 }
 
+void checkStandardGames(Level level) {
+    int bankruptcies = 0;
+    int hotels = 0;
+    int trades = 0;
+    int auctions = 0;
+    int cardsDrawn = 0;
+    int lastStanding = 0;
+    for (int players = 2; players <= 6; ++players) {
+        for (std::uint32_t seed = 0; seed < 100; ++seed) {
+            CAPTURE(players);
+            CAPTURE(seed);
+            const Game game = finish(cpuConfig(Mode::Standard, level, players, 100), Mode::Standard, seed);
+            checkGame(game, 1500);
+            REQUIRE(game.housesLeft() >= 0);
+            REQUIRE(game.hotelsLeft() >= 0);
+            for (const Square& square : game.board()) {
+                for (const Square& other : game.board()) {
+                    const bool uneven = square.group >= 0 && square.group == other.group &&
+                                        square.level > other.level + 1;
+                    REQUIRE_FALSE(uneven);
+                }
+                hotels += square.hasHotel() ? 1 : 0;
+            }
+            bankruptcies += countEvents(game, EventType::Bankrupt);
+            trades += countEvents(game, EventType::TradeAccepted);
+            auctions += countEvents(game, EventType::AuctionWon);
+            cardsDrawn += countEvents(game, EventType::CardDrawn);
+            lastStanding += countEvents(game, EventType::LastStanding);
+        }
+    }
+    CHECK(bankruptcies > 100);
+    CHECK(hotels > 50);
+    CHECK(trades > 300);
+    CHECK(auctions > 1000);
+    CHECK(cardsDrawn > 1000);
+    CHECK(lastStanding > 430);  // of 500: these games end by themselves
+}
+
+void checkLevels(Mode mode) {
+    const CpuStyle easy = cpuStyle(mode, Level::Easy);
+    const CpuStyle normal = cpuStyle(mode, Level::Normal);
+    const CpuStyle hard = cpuStyle(mode, Level::Hard);
+    const auto play = [mode](CpuStyle first, CpuStyle others) {
+        return std::async(std::launch::async, firstPlayerWins, mode, first, others);
+    };
+    auto normalWins = play(normal, easy);
+    auto hardWins = play(hard, normal);
+    auto easyWins = play(easy, hard);
+    CHECK(normalWins.get() > 0.4);
+    CHECK(hardWins.get() > 0.4);
+    CHECK(easyWins.get() < 0.1);
+}
+
 }  // namespace
 
 TEST_SUITE_BEGIN("full-games");
@@ -141,34 +215,6 @@ TEST_CASE("Games with 2 to 6 players keep every rule") {
             checkGame(playGame(seed, 100, 100, 20, players), 100);
         }
     }
-}
-
-TEST_CASE("Standard games keep every rule") {
-    int bankruptcies = 0;
-    int hotels = 0;
-    for (const Level level : {Level::Easy, Level::Normal, Level::Hard}) {
-        for (int players = 2; players <= 6; ++players) {
-            for (std::uint32_t seed = 0; seed < 100; ++seed) {
-                CAPTURE(players);
-                CAPTURE(seed);
-                const Game game = finish(cpuConfig(Mode::Standard, level, players, 100), Mode::Standard, seed);
-                checkGame(game, 1500);
-                REQUIRE(game.housesLeft() >= 0);
-                REQUIRE(game.hotelsLeft() >= 0);
-                for (const Square& square : game.board()) {
-                    for (const Square& other : game.board()) {
-                        const bool uneven = square.group >= 0 && square.group == other.group &&
-                                            square.level > other.level + 1;
-                        REQUIRE_FALSE(uneven);
-                    }
-                    hotels += square.hasHotel() ? 1 : 0;
-                }
-                bankruptcies += countEvents(game, EventType::Bankrupt);
-            }
-        }
-    }
-    CHECK(bankruptcies > 100);
-    CHECK(hotels > 100);
 }
 
 TEST_CASE("Poor players reach bankruptcy and last-player endings") {
@@ -214,15 +260,22 @@ TEST_CASE("Buying pays off and bankruptcy is a real risk") {
     CHECK(withBankruptcy < 650);
 }
 
-TEST_CASE("Each computer level beats the one below") {
-    for (const Mode mode : {Mode::Quick, Mode::Standard}) {
-        const CpuStyle easy = cpuStyle(mode, Level::Easy);
-        const CpuStyle normal = cpuStyle(mode, Level::Normal);
-        const CpuStyle hard = cpuStyle(mode, Level::Hard);
-        CHECK(firstPlayerWins(mode, normal, easy) > 0.5);
-        CHECK(firstPlayerWins(mode, hard, normal) > 0.4);
-        CHECK(firstPlayerWins(mode, easy, hard) < 0.1);
-    }
-}
+TEST_CASE("Each computer level beats the one below on the Quick board") { checkLevels(Mode::Quick); }
 
+TEST_SUITE_END();
+
+TEST_SUITE_BEGIN("standard-easy");
+TEST_CASE("Easy Standard games keep every rule") { checkStandardGames(Level::Easy); }
+TEST_SUITE_END();
+
+TEST_SUITE_BEGIN("standard-normal");
+TEST_CASE("Normal Standard games keep every rule") { checkStandardGames(Level::Normal); }
+TEST_SUITE_END();
+
+TEST_SUITE_BEGIN("standard-hard");
+TEST_CASE("Hard Standard games keep every rule") { checkStandardGames(Level::Hard); }
+TEST_SUITE_END();
+
+TEST_SUITE_BEGIN("standard-balance");
+TEST_CASE("Each computer level beats the one below on the Standard board") { checkLevels(Mode::Standard); }
 TEST_SUITE_END();

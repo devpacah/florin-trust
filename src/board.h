@@ -19,7 +19,11 @@ enum class SquareType {
     Street,
     Gate,
     Utility,
-    Tax
+    Tax,
+    Fortune,  // draw a card
+    Council,  // draw a card
+    Prison,
+    Arrest
 };
 
 struct Square {

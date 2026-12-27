@@ -6,6 +6,7 @@
 #include <functional>
 #include <mutex>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -28,6 +29,20 @@ std::optional<Number> parseNumber(const std::string& text) {
         return std::nullopt;
     }
     return value;
+}
+
+// Numbers separated by commas. No text means an empty list.
+std::vector<int> parseSquares(const std::string& text) {
+    std::vector<int> result;
+    std::istringstream stream(text);
+    for (std::string part; std::getline(stream, part, ',');) {
+        const auto square = parseNumber<int>(part);
+        if (!square) {
+            throw std::invalid_argument("Choose properties to trade.");
+        }
+        result.push_back(*square);
+    }
+    return result;
 }
 
 void sendJson(httplib::Response& response, int status, const std::string& body) {
@@ -97,7 +112,7 @@ void WebServer::Impl::addRoutes() {
     });
 
     const auto requireHuman = [](const Game& game) {
-        if (!game.players()[static_cast<std::size_t>(game.currentPlayer())].human) {
+        if (!game.players()[static_cast<std::size_t>(game.actor())].human) {
             throw std::logic_error("It is not your turn.");
         }
     };
@@ -105,13 +120,50 @@ void WebServer::Impl::addRoutes() {
         requireHuman(game);
         game.roll();
     });
-    addMove("/api/decide", [requireHuman](const httplib::Request& request, Game& game) {
-        requireHuman(game);
+    const auto saidYes = [](const httplib::Request& request) {
         const std::string choice = request.get_param_value("choice");
         if (choice != "yes" && choice != "no") {
             throw std::invalid_argument("The choice must be yes or no.");
         }
-        game.decide(choice == "yes");
+        return choice == "yes";
+    };
+    addMove("/api/decide", [requireHuman, saidYes](const httplib::Request& request, Game& game) {
+        requireHuman(game);
+        game.decide(saidYes(request));
+    });
+    addMove("/api/bid", [requireHuman](const httplib::Request& request, Game& game) {
+        requireHuman(game);
+        const auto amount = parseNumber<int>(request.get_param_value("amount"));
+        if (!amount) {
+            throw std::invalid_argument("The bid must be a whole number.");
+        }
+        game.bid(*amount);
+    });
+    addMove("/api/pass", [requireHuman](const httplib::Request&, Game& game) {
+        requireHuman(game);
+        game.pass();
+    });
+    addMove("/api/trade", [requireHuman](const httplib::Request& request, Game& game) {
+        requireHuman(game);
+        const auto to = parseNumber<int>(request.get_param_value("to"));
+        const auto cash = parseNumber<int>(request.get_param_value("cash"));
+        if (!to || !cash) {
+            throw std::invalid_argument("Choose a player and whole numbers of florins.");
+        }
+        game.propose({game.currentPlayer(), *to, parseSquares(request.get_param_value("give")),
+                      parseSquares(request.get_param_value("take")), *cash});
+    });
+    addMove("/api/answer", [requireHuman, saidYes](const httplib::Request& request, Game& game) {
+        requireHuman(game);
+        game.answer(saidYes(request));
+    });
+    addMove("/api/prison", [requireHuman](const httplib::Request& request, Game& game) {
+        requireHuman(game);
+        const std::string how = request.get_param_value("how");
+        if (how != "card" && how != "fine") {
+            throw std::invalid_argument("Use a card or pay the fine.");
+        }
+        game.leavePrison(how == "card");
     });
     addMove("/api/build", [requireHuman](const httplib::Request& request, Game& game) {
         requireHuman(game);

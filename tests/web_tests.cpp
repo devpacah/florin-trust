@@ -137,6 +137,60 @@ TEST_CASE("Board and level are checked, and both boards are sent") {
     CHECK(build->status == 400);
 }
 
+// A person who tries everything: declines, bids, trades and leaves the prison.
+TEST_CASE("A Standard game can be played over HTTP") {
+    Running app;
+    auto response = app.post("/api/new", {{"mode", "play"}, {"rounds", "60"}, {"players", "3"}, {"board", "standard"},
+                                          {"level", "hard"}, {"code", "11"}});
+    REQUIRE(response);
+    std::string body = response->body;
+    const auto has = [&body](const std::string& part) { return contains(body, part); };
+    const auto send = [&](const std::string& path, httplib::Params params) {
+        params.emplace("version", versionOf(body));
+        const auto result = app.post(path, params);
+        REQUIRE(result);
+        if (result->status == 200) {
+            body = result->body;
+        }
+        return result->status;
+    };
+    int bids = 0;
+    int offers = 0;
+    int step = 0;
+    bool checkedTrade = false;
+    for (; step < 5000 && !has("\"phase\":\"over\"") && !has("\"bankrupt\":true,"); ++step) {
+        if (!has("\"actor\":0,")) {
+            REQUIRE(send("/api/cpu", {}) == 200);
+        } else if (has("\"phase\":\"bid\"")) {
+            CHECK(send("/api/bid", {{"amount", "1"}}) == 400);
+            CHECK(send("/api/bid", {{"amount", "ten"}}) == 400);
+            const std::size_t at = body.find("\"minimum\":") + 10;
+            const std::string minimum = body.substr(at, body.find('}', at) - at);
+            REQUIRE((minimum.size() > 2 ? send("/api/pass", {}) : send("/api/bid", {{"amount", minimum}})) == 200);
+            ++bids;
+        } else if (has("\"phase\":\"trade\"")) {
+            CHECK(send("/api/answer", {{"choice", "maybe"}}) == 400);
+            REQUIRE(send("/api/answer", {{"choice", "no"}}) == 200);
+            ++offers;
+        } else if (has("\"phase\":\"buy\"")) {
+            REQUIRE(send("/api/decide", {{"choice", step % 2 == 0 ? "yes" : "no"}}) == 200);
+        } else {
+            if (!checkedTrade) {
+                CHECK(send("/api/trade", {{"to", "1"}, {"give", ""}, {"take", ""}, {"cash", "0"}}) == 400);
+                CHECK(send("/api/trade", {{"to", "1"}, {"give", "1,x"}, {"take", ""}, {"cash", "0"}}) == 400);
+                CHECK(send("/api/trade", {{"to", ""}, {"give", "1"}, {"take", ""}, {"cash", "0"}}) == 400);
+                CHECK(send("/api/prison", {{"how", "fine"}}) == 400);
+                CHECK(send("/api/prison", {{"how", "dig"}}) == 400);
+                checkedTrade = true;
+            }
+            REQUIRE(send("/api/roll", {}) == 200);
+        }
+    }
+    CHECK(step < 5000);
+    CHECK(bids > 0);
+    MESSAGE("steps ", step, ", bids ", bids, ", offers received ", offers);
+}
+
 TEST_CASE("A repeated click does not move twice") {
     Running app;
     const auto started = app.post("/api/new", {{"mode", "watch"}, {"players", "4"}, {"board", "quick"}, {"level", "normal"}, {"rounds", "10"}});

@@ -5,18 +5,30 @@ namespace florin {
 std::string describe(const Game& game, const Event& event) {
     const auto name = [&game](int id) { return game.players().at(static_cast<std::size_t>(id)).name; };
     // "You" is only written with a capital at the start of a sentence.
-    const auto receiver = [&name, &event] { 
+    const auto receiver = [&name, &event] {
         if (event.other < 0) {
             return std::string("the bank");
         }
         return name(event.other) == "You" ? std::string("you") : name(event.other);
-     };
+    };
     const auto square = [&game, &event] { return game.board().at(static_cast<std::size_t>(event.square)).name; };
     const auto money = [](int amount) {
         return std::to_string(amount) + (amount == 1 ? " florin" : " florins");
     };
     const auto dice = [&event] {
         return std::to_string(event.dice.first) + " + " + std::to_string(event.dice.second);
+    };
+
+    // The properties and money that one side of a trade gives.
+    const auto goods = [&game, &money](const std::vector<int>& squares, int cash) {
+        std::string text;
+        for (int index : squares) {
+            text += (text.empty() ? "" : ", ") + game.board().at(static_cast<std::size_t>(index)).name;
+        }
+        if (cash > 0) {
+            text += (text.empty() ? "" : " and ") + money(cash);
+        }
+        return text.empty() ? std::string("nothing") : text;
     };
 
     switch (event.type) {
@@ -39,12 +51,52 @@ std::string describe(const Game& game, const Event& event) {
         case EventType::Bought:
             return name(event.player) + " bought " + square() + " for " + money(event.amount) + ".";
         case EventType::Built:
-            return name(event.player) + (event.hotel ? " built a hotel on " : " built a house on ") + square() + " for " + money(event.amount) + ".";
+            return name(event.player) + (event.hotel ? " built a hotel on " : " built a house on ") + square() +
+                   " for " + money(event.amount) + ".";
         case EventType::Declined:
             return name(event.player) + " chose not to spend " + money(event.amount) + " on " + square() + ".";
         case EventType::CannotAfford:
             return name(event.player) + " could not afford " + money(event.amount) + " for " + square() + ".";
+        case EventType::AuctionStarted:
+            return square() + " is up for auction.";
+        case EventType::Bid:
+            return name(event.player) + " bid " + money(event.amount) + ".";
+        case EventType::AuctionWon:
+            return name(event.player) + " won the auction for " + square() + " with " + money(event.amount) + ".";
+        case EventType::AuctionUnsold:
+            return "Nobody bid for " + square() + ".";
+        case EventType::TradeOffered:
+            return name(event.player) + " offered " + receiver() + " " + goods(event.trade.give, event.trade.cash) +
+                   " for " + goods(event.trade.take, -event.trade.cash) + ".";
+        case EventType::TradeAccepted:
+            return name(event.player) + " accepted the trade.";
+        case EventType::TradeRefused:
+            return name(event.player) + " refused the trade.";
+        case EventType::ExtraRoll:
+            return name(event.player) + " rolled a double and played again.";
+        case EventType::ThirdDouble:
+            return name(event.player) + " rolled " + dice() + ", the third double in a row.";
+        case EventType::Arrested:
+            return name(event.player) + " went to prison.";
+        case EventType::StayedInPrison:
+            return name(event.player) + " rolled " + dice() + " in prison, not a double.";
+        case EventType::LeftByDouble:
+            return name(event.player) + " rolled " + dice() + " and left the prison.";
+        case EventType::LeftByCard:
+            return name(event.player) + " used a card to leave the prison.";
+        case EventType::CardDrawn:
+            return name(event.player) + " drew a card: " +
+                   cards(event.other).at(static_cast<std::size_t>(event.amount)).text;
+        case EventType::CardMoved:
+            return name(event.player) + " moved to " + square() + ".";
+        case EventType::Received:
+            return name(event.player) + " received " + money(event.amount) + " from " + receiver() + ".";
+        case EventType::Paid:
+            return name(event.player) + " paid " + money(event.amount) + " to " + receiver() + ".";
         case EventType::NothingToDo:
+            if (game.board().at(static_cast<std::size_t>(event.square)).type == SquareType::Prison) {
+                return name(event.player) + " only visited the prison.";
+            }
             return name(event.player) + " had nothing to do on " + square() + ".";
         case EventType::Bankrupt:
             return name(event.player) + " owed " + money(event.due) + " to " + receiver() + " on " +

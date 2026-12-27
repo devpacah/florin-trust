@@ -22,6 +22,10 @@ const char* text(SquareType type) {
         case SquareType::Gate: return "gate";
         case SquareType::Utility: return "utility";
         case SquareType::Tax: return "tax";
+        case SquareType::Fortune: return "fortune";
+        case SquareType::Council: return "council";
+        case SquareType::Prison: return "prison";
+        case SquareType::Arrest: return "arrest";
     }
     return "";
 }
@@ -31,6 +35,8 @@ const char* text(Phase phase) {
         case Phase::AwaitRoll: return "roll";
         case Phase::AwaitBuy: return "buy";
         case Phase::AwaitBuild: return "build";
+        case Phase::AwaitBid: return "bid";
+        case Phase::AwaitTrade: return "trade";
         case Phase::Over: return "over";
     }
     return "";
@@ -40,10 +46,16 @@ const char* text(Phase phase) {
 const char* category(EventType type) {
     switch (type) {
         case EventType::RoundStarted: return "round";
+        case EventType::CardDrawn: return "card";
+        case EventType::TradeAccepted:
+        case EventType::TradeRefused: return "trade";
         case EventType::RentPaid:
         case EventType::TaxPaid:
+        case EventType::Received:
+        case EventType::Paid:
         case EventType::StartBonus: return "money";
         case EventType::Bought:
+        case EventType::AuctionWon:
         case EventType::Built: return "property";
         case EventType::Bankrupt: return "bankrupt";
         case EventType::Winner: return "winner";
@@ -68,7 +80,9 @@ std::string number(int value) { return std::to_string(value); }
 std::string playerJson(const Game& game, int id) {
     const Player& player = game.players()[static_cast<std::size_t>(id)];
     return "{\"name\":" + jsonString(player.name) + ",\"human\":" + text(player.human) +
-           ",\"cash\":" + number(player.cash) + ",\"score\":" + number(game.score(id)) + ",\"position\":" + number(player.position) +
+           ",\"cash\":" + number(player.cash) + ",\"score\":" + number(game.score(id)) +
+           ",\"prisonTurn\":" + number(player.prisonTurn) +
+           ",\"prisonCards\":" + number(static_cast<int>(player.prisonCards.size())) + ",\"position\":" + number(player.position) +
            ",\"bankrupt\":" + text(player.bankrupt) + "}";
 }
 
@@ -79,7 +93,16 @@ std::string squareJson(const Game& game, int index) {
            ",\"price\":" + number(square.price) + ",\"buildPrice\":" + number(square.buildPrice) +
            ",\"rents\":" + array(square.rents, number) + ",\"rent\":" + number(game.rent(index)) +
            ",\"owner\":" + (square.owner ? number(*square.owner) : std::string("null")) +
-           ",\"level\":" + number(square.level) + ",\"hotel\":" + text(square.hasHotel()) + "}";
+           ",\"level\":" + number(square.level) + ",\"hotel\":" + text(square.hasHotel()) + ",\"tradable\":" + text(game.tradable(index)) + "}";
+}
+
+std::string auctionJson(const Game& game) {
+    if (game.phase() != Phase::AwaitBid) {
+        return "null";
+    }
+    const Auction& auction = game.auction();
+    return "{\"square\":" + number(auction.square) + ",\"bid\":" + number(auction.bid) +
+           ",\"leader\":" + number(auction.leader) + ",\"minimum\":" + number(game.minimumBid()) + "}";
 }
 
 // 0, 1, 2 ... one for each item.
@@ -115,7 +138,8 @@ std::string gameToJson(const Game& game, long version, std::uint32_t seed, const
     const auto square = [&game](int index) { return squareJson(game, index); };
     std::string out = "{\"version\":" + std::to_string(version) + ",\"code\":" + std::to_string(seed) + ",\"mode\":" + jsonString(mode) + ",\"phase\":\"" + text(game.phase()) +
                       "\",\"round\":" + number(game.round()) + ",\"maxRounds\":" + number(game.maxRounds()) +
-                      ",\"current\":" + number(game.currentPlayer()) + ",\"dice\":[" + number(dice.first) + "," +
+                      ",\"current\":" + number(game.currentPlayer()) + ",\"actor\":" + number(game.actor()) +
+                      ",\"canTrade\":" + text(game.canTrade()) + ",\"auction\":" + auctionJson(game) + ",\"dice\":[" + number(dice.first) + "," +
                       number(dice.second) + "],\"decisionPrice\":" + number(game.decisionPrice()) +
                       ",\"order\":" + array(game.turnOrder(), number) +
                       ",\"winners\":" + array(game.winners(), number) +
