@@ -428,6 +428,7 @@ TEST_CASE("Random moves never break the game") {
     int auctions = 0;
     int arrests = 0;
     int finished = 0;
+    int raised = 0;
     for (std::uint32_t seed = 0; seed < 150; ++seed) {
         CAPTURE(seed);
         SeededRandom pick(seed + 5000);
@@ -443,17 +444,30 @@ TEST_CASE("Random moves never break the game") {
             setup.human = true;
         }
         Game game(config, makeStandardBoard(), std::make_unique<SeededRandom>(seed));
-        const auto squares = [&pick] {
+        // Mostly properties of this player, sometimes any square.
+        const auto squares = [&pick, &game](int owner) {
             std::vector<int> result;
-            for (int i = pick.between(0, 2); i > 0; --i) {
+            for (int i = 0; i < 40; ++i) {
+                const bool theirs = game.board()[static_cast<std::size_t>(i)].owner == owner && game.tradable(i);
+                if (pick.between(0, 99) < (theirs ? 25 : 0)) {
+                    result.push_back(i);
+                }
+            }
+            if (pick.between(0, 9) == 0) {
                 result.push_back(pick.between(-1, 40));
             }
             return result;
         };
+        // Usually an allowed square, sometimes any.
+        const auto choose = [&pick](const std::vector<int>& allowed) {
+            return allowed.empty() || pick.between(0, 9) == 0
+                       ? pick.between(-1, 40)
+                       : allowed[static_cast<std::size_t>(pick.between(0, static_cast<int>(allowed.size()) - 1))];
+        };
         for (int step = 0; step < 4000 && game.phase() != Phase::Over; ++step) {
             const std::size_t events = game.events().size();
             try {
-                switch (pick.between(0, 9)) {
+                switch (pick.between(0, 13)) {
                     case 0:
                     case 1: game.roll(); break;
                     case 2:
@@ -461,16 +475,20 @@ TEST_CASE("Random moves never break the game") {
                     case 4: game.bid(game.minimumBid() + pick.between(-5, 60)); break;
                     case 5: game.pass(); break;
                     case 6: {
-                        Trade trade{game.currentPlayer(), pick.between(-1, count), squares(), squares(), pick.between(-300, 300)};
+                        const int to = pick.between(-1, count);
+                        const int cards = pick.between(0, 5) == 0 ? 1 : 0;
+                        const Trade trade{game.currentPlayer(), to, squares(game.currentPlayer()), squares(to),
+                                          pick.between(-300, 300), cards, pick.between(-1, 0) * cards};
                         game.propose(trade);
                         break;
                     }
                     case 7: game.answer(pick.between(0, 1) == 1); break;
+                    case 9: game.mortgage(choose(game.mortgageable())); break;
+                    case 10: game.sellBuilding(choose(game.sellable())); break;
+                    case 11: game.redeem(choose(game.redeemable())); break;
+                    case 12: game.raiseMoney(); break;
                     case 8: game.leavePrison(pick.between(0, 1) == 1); break;
-                    default: {
-                        const std::vector<int> open = game.buildable();
-                        game.build(open.empty() ? pick.between(-1, 40) : open.front());
-                    }
+                    default: game.build(choose(game.buildable()));
                 }
             } catch (const std::logic_error&) {
                 REQUIRE(game.events().size() == events);  // a refused move changes nothing
@@ -483,19 +501,24 @@ TEST_CASE("Random moves never break the game") {
             for (const Square& square : game.board()) {
                 valid = valid && (!square.owner || !player(game, *square.owner).bankrupt);
                 valid = valid && (square.level == 0 || game.ownsGroup(*square.owner, square.group));
+                valid = valid && (!square.mortgaged || (square.owner && square.level == 0));
             }
+            valid = valid && game.housesLeft() >= 0 && game.hotelsLeft() >= 0;
+            valid = valid && (game.phase() != Phase::AwaitPayment || cash(game, game.actor()) < game.debt().amount);
             REQUIRE(valid);
         }
         trades += countEvents(game, EventType::TradeAccepted);
         auctions += countEvents(game, EventType::AuctionWon);
+        raised += countEvents(game, EventType::MustRaise);
         arrests += countEvents(game, EventType::Arrested);
         finished += game.phase() == Phase::Over ? 1 : 0;
     }
-    CHECK(trades > 50);
+    CHECK(trades > 200);
     CHECK(auctions > 500);
     CHECK(arrests > 100);
     CHECK(finished > 50);
-    MESSAGE("trades ", trades, ", auctions ", auctions, ", arrests ", arrests, ", finished ", finished);
+    CHECK(raised > 20);
+    MESSAGE("raised ", raised, ", trades ", trades, ", auctions ", auctions, ", arrests ", arrests, ", finished ", finished);
 }
 
 TEST_SUITE_END();

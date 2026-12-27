@@ -20,10 +20,13 @@ std::string describe(const Game& game, const Event& event) {
     };
 
     // The properties and money that one side of a trade gives.
-    const auto goods = [&game, &money](const std::vector<int>& squares, int cash) {
+    const auto goods = [&game, &money](const std::vector<int>& squares, int prisonCards, int cash) {
         std::string text;
         for (int index : squares) {
             text += (text.empty() ? "" : ", ") + game.board().at(static_cast<std::size_t>(index)).name;
+        }
+        if (prisonCards > 0) {
+            text += (text.empty() ? "" : ", ") + (prisonCards == 1 ? "a prison card" : std::to_string(prisonCards) + " prison cards");
         }
         if (cash > 0) {
             text += (text.empty() ? "" : " and ") + money(cash);
@@ -66,8 +69,8 @@ std::string describe(const Game& game, const Event& event) {
         case EventType::AuctionUnsold:
             return "Nobody bid for " + square() + ".";
         case EventType::TradeOffered:
-            return name(event.player) + " offered " + receiver() + " " + goods(event.trade.give, event.trade.cash) +
-                   " for " + goods(event.trade.take, -event.trade.cash) + ".";
+            return name(event.player) + " offered " + receiver() + " " + goods(event.trade.give, event.trade.giveCards, event.trade.cash) +
+                   " for " + goods(event.trade.take, event.trade.takeCards, -event.trade.cash) + ".";
         case EventType::TradeAccepted:
             return name(event.player) + " accepted the trade.";
         case EventType::TradeRefused:
@@ -101,6 +104,23 @@ std::string describe(const Game& game, const Event& event) {
         case EventType::Bankrupt:
             return name(event.player) + " owed " + money(event.due) + " to " + receiver() + " on " +
                    square() + ", had only " + std::to_string(event.amount) + " and went bankrupt.";
+        case EventType::MustRaise:
+            return name(event.player) + " owed " + money(event.amount) + " to " + receiver() + " and had to raise money.";
+        case EventType::Mortgaged:
+            return name(event.player) + " mortgaged " + square() + " for " + money(event.amount) + ".";
+        case EventType::Redeemed:
+            return name(event.player) + " paid off the mortgage on " + square() + " for " + money(event.amount) + ".";
+        case EventType::SoldBuilding:
+            return name(event.player) + (event.hotel ? " sold the hotel on " : " sold a house on ") + square() +
+                   " for " + money(event.amount) + ".";
+        case EventType::SoldEverything:
+            return name(event.player) + " sold all buildings" + (event.square < 0 ? "" : " around " + square()) +
+                   " for " + money(event.amount) + ".";
+        case EventType::TookOver:
+            return name(event.player) + " took over " + std::to_string(event.amount) +
+                   (event.amount == 1 ? " property" : " properties") + " from " + receiver() + ".";
+        case EventType::NoRent:
+            return name(event.player) + " paid no rent: " + square() + " is mortgaged.";
         case EventType::LastStanding:
             return "Only one player is left.";
         case EventType::RoundLimit:

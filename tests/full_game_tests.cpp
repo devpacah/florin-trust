@@ -98,10 +98,14 @@ void checkGame(const Game& game, int cash) {
             case EventType::ExtraRoll: rollsAgain = event.player; break;
             case EventType::Received: money += event.other < 0 ? event.amount : 0; break;
             case EventType::Paid: money -= event.other < 0 ? event.amount : 0; break;
+            case EventType::Mortgaged:
+            case EventType::SoldBuilding:
+            case EventType::SoldEverything:
             case EventType::SeatBonus:
             case EventType::StartBonus: money += event.amount; break;
             case EventType::Bought:
             case EventType::AuctionWon:
+            case EventType::Redeemed:
             case EventType::TaxPaid:
             case EventType::Built: money -= event.amount; break;
             case EventType::Bankrupt:
@@ -149,6 +153,7 @@ void checkStandardGames(Level level) {
     int trades = 0;
     int auctions = 0;
     int cardsDrawn = 0;
+    int raised = 0;
     int lastStanding = 0;
     for (int players = 2; players <= 6; ++players) {
         for (std::uint32_t seed = 0; seed < 100; ++seed) {
@@ -169,6 +174,7 @@ void checkStandardGames(Level level) {
             bankruptcies += countEvents(game, EventType::Bankrupt);
             trades += countEvents(game, EventType::TradeAccepted);
             auctions += countEvents(game, EventType::AuctionWon);
+            raised += countEvents(game, EventType::MustRaise);
             cardsDrawn += countEvents(game, EventType::CardDrawn);
             lastStanding += countEvents(game, EventType::LastStanding);
         }
@@ -178,7 +184,8 @@ void checkStandardGames(Level level) {
     CHECK(trades > 300);
     CHECK(auctions > 1000);
     CHECK(cardsDrawn > 1000);
-    CHECK(lastStanding > 430);  // of 500: these games end by themselves
+    CHECK(raised > 100);
+    CHECK(lastStanding > 300);  // of 500, within 100 rounds
 }
 
 void checkLevels(Mode mode) {

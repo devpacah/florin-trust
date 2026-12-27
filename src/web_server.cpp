@@ -4,13 +4,14 @@
 
 #include <charconv>
 #include <functional>
+#include <iostream>
 #include <mutex>
 #include <random>
-#include <sstream>
 #include <stdexcept>
 #include <utility>
 
 #include "json.h"
+#include "saves.h"
 #include "session.h"
 #include "web_files.h"
 
@@ -31,20 +32,6 @@ std::optional<Number> parseNumber(const std::string& text) {
     return value;
 }
 
-// Numbers separated by commas. No text means an empty list.
-std::vector<int> parseSquares(const std::string& text) {
-    std::vector<int> result;
-    std::istringstream stream(text);
-    for (std::string part; std::getline(stream, part, ',');) {
-        const auto square = parseNumber<int>(part);
-        if (!square) {
-            throw std::invalid_argument("Choose properties to trade.");
-        }
-        result.push_back(*square);
-    }
-    return result;
-}
-
 void sendJson(httplib::Response& response, int status, const std::string& body) {
     response.status = status;
     response.set_content(body, "application/json");
@@ -57,18 +44,26 @@ void sendError(httplib::Response& response, int status, const std::string& messa
 }  // namespace
 
 struct WebServer::Impl {
-    using Move = std::function<void(const httplib::Request&, Game&)>;
+    // The text of a move, made from the values of a request.
+    using Move = std::function<std::string(const httplib::Request&)>;
 
-    Impl(Logger logger, std::optional<std::uint32_t> fixedSeed) : session(std::move(logger)), seed(fixedSeed) {}
+    Impl(Logger logger, std::optional<std::uint32_t> fixedSeed, std::filesystem::path savePath)
+        : session(std::move(logger)), saves(std::move(savePath)), seed(fixedSeed) {}
 
     void addRoutes();
     void addMove(const std::string& path, const Move& action);
     void play(const httplib::Request& request, httplib::Response& response, const Move& action);
     void startGame(const httplib::Request& request, httplib::Response& response);
+    void addSaveRoutes();
+    void autosave();
+    std::string savesJson() const;
 
     httplib::Server server;
     std::mutex mutex;
     Session session;
+    SaveFolder saves;
+    int savedRound = 0;
+    bool saveProblem = false;
     std::optional<std::uint32_t> seed;
     int port = 0;
 };
@@ -111,69 +106,98 @@ void WebServer::Impl::addRoutes() {
         server.stop();
     });
 
-    const auto requireHuman = [](const Game& game) {
-        if (!game.players()[static_cast<std::size_t>(game.actor())].human) {
-            throw std::logic_error("It is not your turn.");
-        }
+    const auto fixed = [this](const std::string& path, const std::string& move) {
+        addMove(path, [move](const httplib::Request&) { return move; });
     };
-    addMove("/api/roll", [requireHuman](const httplib::Request&, Game& game) {
-        requireHuman(game);
-        game.roll();
-    });
-    const auto saidYes = [](const httplib::Request& request) {
-        const std::string choice = request.get_param_value("choice");
-        if (choice != "yes" && choice != "no") {
-            throw std::invalid_argument("The choice must be yes or no.");
-        }
-        return choice == "yes";
+    fixed("/api/roll", "roll");
+    fixed("/api/pass", "pass");
+    fixed("/api/raise", "raise");
+    fixed("/api/cpu", "cpu");
+    const auto withValue = [this](const std::string& path, const std::string& move, const std::string& key) {
+        addMove(path, [move, key](const httplib::Request& request) { return move + " " + request.get_param_value(key); });
     };
-    addMove("/api/decide", [requireHuman, saidYes](const httplib::Request& request, Game& game) {
-        requireHuman(game);
-        game.decide(saidYes(request));
-    });
-    addMove("/api/bid", [requireHuman](const httplib::Request& request, Game& game) {
-        requireHuman(game);
-        const auto amount = parseNumber<int>(request.get_param_value("amount"));
-        if (!amount) {
-            throw std::invalid_argument("The bid must be a whole number.");
+    withValue("/api/decide", "decide", "choice");
+    withValue("/api/answer", "answer", "choice");
+    withValue("/api/bid", "bid", "amount");
+    withValue("/api/prison", "prison", "how");
+    for (const char* move : {"build", "sell", "mortgage", "redeem"}) {
+        withValue(std::string("/api/") + move, move, "square");
+    }
+    addMove("/api/trade", [](const httplib::Request& request) {
+        std::string move = "trade";
+        for (const char* key : {"to", "give", "take", "cash", "giveCards", "takeCards"}) {
+            const std::string value = request.get_param_value(key);
+            move += " " + (value.empty() ? "-" : value);
         }
-        game.bid(*amount);
+        return move;
     });
-    addMove("/api/pass", [requireHuman](const httplib::Request&, Game& game) {
-        requireHuman(game);
-        game.pass();
+    addSaveRoutes();
+}
+
+void WebServer::Impl::addSaveRoutes() {
+    // Runs an action on the saved games and answers with its result.
+    const auto route = [this](const std::string& path, const std::function<std::string(const httplib::Request&)>& action) {
+        server.Post(path, [this, action](const httplib::Request& request, httplib::Response& response) {
+            const std::lock_guard<std::mutex> lock(mutex);
+            try {
+                sendJson(response, 200, action(request));
+            } catch (const std::runtime_error& error) {
+                sendError(response, 400, error.what());
+            }
+        });
+    };
+    server.Get("/api/saves", [this](const httplib::Request&, httplib::Response& response) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        sendJson(response, 200, savesJson());
     });
-    addMove("/api/trade", [requireHuman](const httplib::Request& request, Game& game) {
-        requireHuman(game);
-        const auto to = parseNumber<int>(request.get_param_value("to"));
-        const auto cash = parseNumber<int>(request.get_param_value("cash"));
-        if (!to || !cash) {
-            throw std::invalid_argument("Choose a player and whole numbers of florins.");
+    route("/api/save", [this](const httplib::Request&) {
+        saves.writeNew(session.save());
+        return savesJson();
+    });
+    route("/api/load", [this](const httplib::Request& request) {
+        session.load(saves.read(request.get_param_value("id")));
+        savedRound = session.game().round();
+        return session.json();
+    });
+    route("/api/delete-save", [this](const httplib::Request& request) {
+        saves.remove(request.get_param_value("id"));
+        return savesJson();
+    });
+}
+
+std::string WebServer::Impl::savesJson() const {
+    std::string out = "[";
+    for (const SaveFolder::Entry& entry : saves.list()) {
+        const GameSettings& settings = entry.game.settings;
+        out += (out.size() > 1 ? "," : "") + std::string("{\"id\":") + jsonString(entry.id) + ",\"name\":" +
+               jsonString(settings.withHuman ? settings.name : "Computers only") + ",\"board\":" + jsonString(name(settings.mode)) +
+               ",\"players\":" + std::to_string(settings.players) + ",\"level\":" + jsonString(name(settings.level)) +
+               ",\"round\":" + std::to_string(entry.game.round) + ",\"rounds\":" + std::to_string(settings.rounds) +
+               ",\"savedAt\":" + std::to_string(entry.game.savedAt) + "}";
+    }
+    return out + "]";
+}
+
+// Saves before every decision of a person and at least once per round. A finished
+// game needs no save. A full disk must not stop the game.
+void WebServer::Impl::autosave() {
+    if (!saves.enabled()) {
+        return;
+    }
+    const Game& game = session.game();
+    try {
+        if (game.phase() == Phase::Over) {
+            saves.remove("auto");
+        } else if (game.players()[static_cast<std::size_t>(game.actor())].human || game.round() != savedRound) {
+            saves.write("auto", session.save());
+            savedRound = game.round();
         }
-        game.propose({game.currentPlayer(), *to, parseSquares(request.get_param_value("give")),
-                      parseSquares(request.get_param_value("take")), *cash});
-    });
-    addMove("/api/answer", [requireHuman, saidYes](const httplib::Request& request, Game& game) {
-        requireHuman(game);
-        game.answer(saidYes(request));
-    });
-    addMove("/api/prison", [requireHuman](const httplib::Request& request, Game& game) {
-        requireHuman(game);
-        const std::string how = request.get_param_value("how");
-        if (how != "card" && how != "fine") {
-            throw std::invalid_argument("Use a card or pay the fine.");
+    } catch (const std::runtime_error& error) {
+        if (!saveProblem) {
+            std::cerr << "Warning: automatic saving does not work. " << error.what() << '\n';
         }
-        game.leavePrison(how == "card");
-    });
-    addMove("/api/build", [requireHuman](const httplib::Request& request, Game& game) {
-        requireHuman(game);
-        const auto square = parseNumber<int>(request.get_param_value("square"));
-        if (!square) {
-            throw std::invalid_argument("Choose a square to build on.");
-        }
-        game.build(*square);
-    });
-    addMove("/api/cpu", [](const httplib::Request&, Game& game) { game.playCpuTurn(); });
+        saveProblem = true;
+    }
 }
 
 void WebServer::Impl::addMove(const std::string& path, const Move& action) {
@@ -191,7 +215,8 @@ void WebServer::Impl::play(const httplib::Request& request, httplib::Response& r
         return;
     }
     try {
-        session.apply([&request, &action](Game& game) { action(request, game); });
+        session.play(action(request));
+        autosave();
         sendJson(response, 200, session.json());
     } catch (const std::logic_error& error) {
         sendError(response, 400, error.what());
@@ -209,7 +234,7 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
     }
     const std::string board = request.get_param_value("board");
     const std::string level = request.get_param_value("level");
-    if ((board != "quick" && board != "standard") || (level != "easy" && level != "normal" && level != "hard")) {
+    if (!modeNamed(board) || !levelNamed(level)) {
         sendError(response, 400, "Choose a board and a computer level.");
         return;
     }
@@ -223,21 +248,22 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
     }
     try {
         GameSettings settings;
-        settings.mode = board == "standard" ? Mode::Standard : Mode::Quick;
+        settings.mode = *modeNamed(board);
         settings.withHuman = mode == "play";
         settings.name = request.get_param_value("name");
         settings.players = *players;
         settings.rounds = *rounds;
-        settings.level = level == "easy" ? Level::Easy : level == "hard" ? Level::Hard : Level::Normal;
+        settings.level = *levelNamed(level);
         session.start(settings, *code);
+        savedRound = 0;
         sendJson(response, 200, session.json());
     } catch (const std::invalid_argument& error) {
         sendError(response, 400, error.what());
     }
 }
 
-WebServer::WebServer(Logger logger, std::optional<std::uint32_t> seed)
-    : impl_(std::make_unique<Impl>(std::move(logger), seed)) {
+WebServer::WebServer(Logger logger, std::optional<std::uint32_t> seed, std::filesystem::path saves)
+    : impl_(std::make_unique<Impl>(std::move(logger), seed, std::move(saves))) {
     impl_->addRoutes();
 }
 

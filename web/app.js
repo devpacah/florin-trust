@@ -11,6 +11,7 @@ let selected = null;
 let timer = 0;
 let seen = -1;  // id of the last event already shown
 let news = [];  // cards and trade answers since the last move
+let changes = [];  // how much money each player gained or lost in the last move
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -58,7 +59,12 @@ async function move(path, params = {}, onProblem = showProblem) {
   for (const node of byId("actions").querySelectorAll("button, input")) node.disabled = true;
   let problem = "";
   try {
+    const before = state.players.map((player) => player.cash);
+    const { phase } = state;
     state = await request(path, { version: state.version, ...params });
+    changes = state.players.map((player, id) => player.cash - before[id]);
+    // A new decision shows its own square, not the one selected before.
+    if (state.phase !== phase && ["buy", "build", "bid", "trade"].includes(state.phase)) selected = null;
   } catch (error) {
     problem = error instanceof TypeError ? "The game program is not running any more." : error.message;
   }
@@ -81,11 +87,54 @@ function scheduleComputer() {
   const waiting = state.phase !== "over" && !isHumanTurn();
   if (!waiting || paused || busy || document.querySelector("dialog[open]")) return;
   const speed = Number(byId("speed").value);
-  const delay = news.length ? speed * 3 : state.phase === "bid" ? speed / 2 : speed;
+  const talking = news.length || state.phase === "trade";
+  const delay = talking ? speed * 3 : state.phase === "bid" ? speed / 2 : speed;
   timer = setTimeout(() => move("/api/cpu"), delay);
 }
 
+// The squares the game is about right now: an auction, an offer or a debt.
+function topic() {
+  const spots = new Map();
+  if (state.phase === "bid") spots.set(state.auction.square, "Auction");
+  if (state.phase === "buy" || state.phase === "build") spots.set(state.players[state.current].position, "");
+  if (state.phase === "trade") {
+    const { from, to, give, take } = state.trade;
+    const mine = state.players[to].human ? "You get" : state.players[from].human ? "You give" : `To ${state.players[to].name}`;
+    const theirs = state.players[to].human ? "You give" : state.players[from].human ? "You get" : `To ${state.players[from].name}`;
+    give.forEach((index) => spots.set(index, mine));
+    take.forEach((index) => spots.set(index, theirs));
+  }
+  if (state.phase === "pay" && isHumanTurn()) {
+    [...state.mortgageable, ...state.sellable].forEach((index) => spots.set(index, ""));
+  }
+  return spots;
+}
+
+// Rings these squares and fades the others. Without squares, the board is normal.
+function spotlight(spots) {
+  const board = byId("board");
+  board.classList.toggle("spotlight", spots.size > 0);
+  board.querySelectorAll(".square").forEach((node, index) => {
+    node.classList.toggle("spot", spots.has(index));
+    node.classList.toggle("spot-give", spots.get(index) === "You give");
+    node.querySelector(".tag")?.remove();
+    if (spots.get(index)) node.append(el("span", "tag", spots.get(index)));
+  });
+}
+
+const pointAt = (indexes) => spotlight(new Map(indexes.map((index) => [index, ""])));
+
+// Shows squares while a node is pointed at.
+function pointsAt(node, indexes) {
+  if (!indexes.length) return;
+  node.addEventListener("mouseenter", () => pointAt(indexes));
+  node.addEventListener("mouseleave", () => spotlight(topic()));
+}
+
+const isAny = (index, ...lists) => isHumanTurn() && lists.some((list) => list.includes(index));
+
 function rentText(square) {
+  if (square.mortgaged) return "no rent";
   return square.type === "utility" ? `${square.rent} x dice` : `rent ${square.rent}`;
 }
 
@@ -111,7 +160,8 @@ function renderBoard() {
     if (square.owner !== null) node.classList.add("owned", `p${square.owner}`);
     if (index === focus && state.phase !== "over") node.classList.add("here");
 
-    if (isHumanTurn() && state.buildable.includes(index)) node.classList.add("can-build");
+    if (isAny(index, state.buildable)) node.classList.add("can-build");
+    if (square.mortgaged) node.classList.add("mortgaged");
     if (square.property) {
       const strip = el("span", "strip");
       strip.append(...buildings(square));
@@ -141,6 +191,7 @@ function renderBoard() {
     });
     board.append(node);
   });
+  spotlight(topic());
 }
 
 function token(id) {
@@ -159,7 +210,8 @@ function rentName(square, level) {
 function renderCard() {
   const card = byId("card");
   const deciding = ["buy", "build", "bid"].includes(state.phase);
-  const index = selected !== null ? selected : deciding ? state.players[state.current].position : null;
+  const about = state.phase === "bid" ? state.auction.square : state.players[state.current].position;
+  const index = selected !== null ? selected : deciding ? about : null;
   card.hidden = index === null || !state.squares[index].property;
   if (card.hidden) return;
   const square = state.squares[index];
@@ -167,13 +219,57 @@ function renderCard() {
   if (square.buildPrice > 0) rows.push(["One building", square.buildPrice]);
   square.rents.forEach((rent, level) => rows.push([rentName(square, level), rent]));
   rows.push(["Owner", square.owner === null ? "Free" : state.players[square.owner].name]);
+  if (square.mortgaged) rows.push(["Mortgaged, pay off for", square.redemption]);
+  const human = state.players.findIndex((player) => player.human);
+  if (square.group >= 0 && human >= 0) rows.push(["Yours in this group", groupText(square.group, human)]);
   const list = el("dl");
   for (const [name, value] of rows) list.append(el("dt", "", name), el("dd", "", value));
   card.replaceChildren(el("h3", "", `${square.name}, ${TYPE_NAMES[square.type]}`), list);
-  if (isHumanTurn() && state.buildable.includes(index)) {
-    const kind = square.level === square.rents.length - 2 ? "hotel" : "house";
-    card.append(button(`Build a ${kind} for ${square.buildPrice}`, () => move("/api/build", { square: index }), true));
-  }
+  const actions = el("div", "card-actions");
+  const offer = (allowed, text, path, primary) => {
+    if (isAny(index, allowed)) actions.append(button(text, () => move(path, { square: index }), primary));
+  };
+  offer(state.buildable, `Build a ${square.level === square.rents.length - 2 ? "hotel" : "house"} for ${square.buildPrice}`, "/api/build", true);
+  offer(state.sellable, `Sell a building for ${square.sale}`, "/api/sell");
+  offer(state.mortgageable, `Mortgage for ${square.mortgage}`, "/api/mortgage");
+  offer(state.redeemable, `Pay off mortgage for ${square.redemption}`, "/api/redeem", true);
+  if (actions.children.length) card.append(actions);
+}
+
+// "2 of 3": how many squares of a group a player has, perhaps after a trade.
+function groupText(group, player, gained = [], lost = []) {
+  let size = 0;
+  let owned = 0;
+  state.squares.forEach((square, index) => {
+    if (square.group !== group) return;
+    size += 1;
+    if ((square.owner === player && !lost.includes(index)) || gained.includes(index)) owned += 1;
+  });
+  return `${owned} of ${size}`;
+}
+
+// What an offer means for the person who must answer it.
+function offerSummary() {
+  const { to, give, take, cash, giveCards, takeCards } = state.trade;
+  const side = (title, indexes, cards, money, gets) => {
+    const box = el("div");
+    box.append(el("h3", "", title));
+    for (const index of indexes) {
+      const square = state.squares[index];
+      const line = el("p", "offer-line");
+      const after = gets ? groupText(square.group, to, give, take) : groupText(square.group, to);
+      line.append(el("i", `swatch g${square.group}`), el("b", "", square.name),
+        el("small", "", `${square.price}${square.mortgaged ? ", mortgaged" : ""}. ${gets ? "Then you have" : "Now you have"} ${after}`));
+      box.append(line);
+    }
+    if (cards) box.append(el("p", "", cards === 1 ? "1 prison card" : `${cards} prison cards`));
+    if (money > 0) box.append(el("p", "", florins(money)));
+    if (!indexes.length && !cards && money <= 0) box.append(el("p", "", "Nothing"));
+    return box;
+  };
+  const summary = el("div", "offer");
+  summary.append(side("You get", give, giveCards, cash, true), side("You give", take, takeCards, -cash, false));
+  return summary;
 }
 
 function renderDice() {
@@ -221,9 +317,14 @@ function renderTurn() {
         + (leader < 0 ? "No bids yet." : `${state.players[leader].name} bid ${florins(bid)}.`) + ` You have ${me.cash}.`;
       actions.push(bidForm(minimum, me.cash));
     } else if (state.phase === "trade") {
-      message = latest.text;
+      message = `${player.name} offers you a trade.`;
+      actions.push(offerSummary());
       actions.push(button("Accept", () => move("/api/answer", { choice: "yes" }), true));
       actions.push(button("Refuse", () => move("/api/answer", { choice: "no" })));
+    } else if (state.phase === "pay") {
+      const to = state.debt.creditor < 0 ? "the bank" : state.players[state.debt.creditor].name;
+      message = `You owe ${florins(state.debt.amount)} to ${to} and have ${me.cash}. Select a marked square to sell or mortgage.`;
+      actions.push(button("Choose for me", () => move("/api/raise")));
     } else {
       const thing = state.phase === "buy" ? `Buy ${square.name}`
         : square.level === 0 ? `Build a house on ${square.name}` : `Build a hotel on ${square.name}`;
@@ -235,8 +336,8 @@ function renderTurn() {
   byId("message").textContent = [...news.filter((text) => text !== message), message].join(" ");
   byId("actions").replaceChildren(...actions);
   const first = byId("actions").querySelector("button, input");
-  // No preselected answer to a trade: Enter must not accept it by accident.
-  if (first && state.phase !== "trade" && !document.querySelector("dialog[open]")) first.focus({ preventScroll: true });
+  // Nothing preselected for a trade or a debt: Enter must not decide it by accident.
+  if (first && !["trade", "pay"].includes(state.phase) && !document.querySelector("dialog[open]")) first.focus({ preventScroll: true });
 }
 
 function bidForm(minimum, cash) {
@@ -245,7 +346,10 @@ function bidForm(minimum, cash) {
   Object.assign(amount, { type: "number", min: minimum, max: cash, step: 1, value: minimum, required: true });
   amount.setAttribute("aria-label", "Your bid in florins");
   const submit = el("button", "primary", "Bid");
-  form.append(amount, submit, button("Pass", () => move("/api/pass")));
+  const more = (step) => button(`+${step}`, () => {
+    amount.value = Math.min(cash, Math.max(minimum, Number(amount.value) || 0) + step);
+  });
+  form.append(amount, more(10), more(50), submit, button("Pass", () => move("/api/pass")));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     move("/api/bid", { amount: amount.value });
@@ -259,7 +363,8 @@ function goods(id, owner) {
     const label = el("label");
     const box = el("input");
     Object.assign(box, { type: "checkbox", value: index });
-    label.append(box, el("i", `swatch g${square.group}`), el("span", "", square.name), el("small", "", square.price));
+    label.append(box, el("i", `swatch g${square.group}`), el("span", "", square.name),
+      el("small", "", `${square.mortgaged ? "mortgaged, " : ""}${square.price}, has ${groupText(square.group, owner)}`));
     return [label];
   });
   byId(id).replaceChildren(...(items.length ? items : [el("p", "hint", "No properties to trade.")]));
@@ -272,6 +377,11 @@ function fillTrade() {
   byId("give-cash").max = state.players[state.actor].cash;
   byId("take-cash").max = state.players[to].cash;
   byId("give-cash").value = byId("take-cash").value = 0;
+  for (const [side, id] of [["give", state.actor], ["take", to]]) {
+    byId(`${side}-cards`).value = 0;
+    byId(`${side}-cards`).max = state.players[id].prisonCards;
+    byId(`${side}-cards-field`).hidden = state.players[id].prisonCards === 0;
+  }
   byId("trade-error").textContent = "";
 }
 
@@ -294,6 +404,7 @@ byId("trade-form").addEventListener("submit", async (event) => {
   await move("/api/trade", {
     to: byId("trade-to").value, give: chosen("give"), take: chosen("take"),
     cash: Number(byId("give-cash").value) - Number(byId("take-cash").value),
+    giveCards: byId("give-cards").value, takeCards: byId("take-cards").value,
   }, (text) => { problem = text; });
   byId("trade-error").textContent = problem;
   if (!problem) byId("trade").close();
@@ -305,8 +416,13 @@ function renderPlayers() {
     const item = el("li", `p${id}`);
     if (player.bankrupt) item.classList.add("bankrupt");
     if (id === state.current && state.phase !== "over") item.classList.add("current");
-    const count = state.squares.filter((square) => square.owner === id).length;
-    item.append(token(id), el("span", "", player.name), el("span", "cash", player.bankrupt ? "" : florins(player.cash)));
+    const owned = state.squares.flatMap((square, index) => (square.owner === id ? [index] : []));
+    const count = owned.length;
+    const cash = el("span", "cash", player.bankrupt ? "" : florins(player.cash));
+    const change = changes[id];
+    if (change && !player.bankrupt) cash.prepend(el("small", change > 0 ? "gain" : "loss", `${change > 0 ? "+" : "\u2212"}${Math.abs(change)}`), " ");
+    item.append(token(id), el("span", "", player.name), cash);
+    pointsAt(item, owned);
     const extras = (player.prisonTurn ? ", in prison" : "") + (player.prisonCards ? ", prison card" : "");
     item.append(el("small", "", player.bankrupt ? "Bankrupt"
       : `${count} ${count === 1 ? "property" : "properties"}, total ${player.score}${extras}`));
@@ -317,7 +433,9 @@ function renderPlayers() {
 function renderLog() {
   const log = byId("log");
   log.replaceChildren(...state.events.map((event) => {
-    return el("li", `event-${event.kind}`, event.text);
+    const line = el("li", `event-${event.kind}`, event.text);
+    pointsAt(line, event.squares);
+    return line;
   }));
   log.scrollTop = log.scrollHeight;
 }
@@ -337,13 +455,85 @@ function render() {
   renderLog();
 }
 
-function openMenu() {
+async function openMenu() {
   clearTimeout(timer);
   byId("menu-error").textContent = "";
   byId("close-menu").hidden = state.phase === "none";
   byId("current-code").textContent = state.phase === "none" ? "" : ` This game: ${state.code}.`;
+  byId("continue").hidden = true;
   if (!byId("menu").open) byId("menu").showModal();
+  if (state.phase !== "none") return;
+  const last = (await request("/api/saves").catch(() => [])).find((save) => save.id === "auto");
+  if (!last || state.phase !== "none") return;
+  byId("continue").hidden = false;
+  byId("continue-game").textContent = `Continue your last game (${saveTitle(last)})`;
 }
+
+const saveTitle = (save) => `${save.board === "quick" ? "Quick" : "Standard"}, round ${save.round} of ${save.rounds}`;
+
+function showGame(next) {
+  state = next;
+  selected = null;
+  changes = [];
+  seen = state.events.length ? state.events[state.events.length - 1].id : -1;
+  setPaused(false);
+  for (const id of ["menu", "saves"]) if (byId(id).open) byId(id).close();
+  render();
+  scheduleComputer();
+}
+
+// A computer's move may still be on its way when a game is started or loaded.
+async function moveFinished() {
+  while (busy) await new Promise((resolve) => { setTimeout(resolve, 20); });
+}
+
+async function loadGame(id, errorId) {
+  await moveFinished();
+  try {
+    showGame(await request("/api/load", { id }));
+  } catch (error) {
+    byId(errorId).textContent = error instanceof TypeError ? "The game program is not running any more." : error.message;
+  }
+}
+
+function renderSaves(saves) {
+  byId("saves-error").textContent = "";
+  byId("save-game").disabled = state.phase === "none" || state.phase === "over";
+  byId("save-list").replaceChildren(...(saves.length ? saves : [null]).map((save) => {
+    if (!save) return el("li", "hint", "No saved games yet.");
+    const item = el("li");
+    const about = el("div");
+    about.append(el("b", "", `${save.id === "auto" ? "Last game: " : ""}${saveTitle(save)}`),
+      el("small", "", `${save.name.trim() || "You"}, ${save.players} players, ${save.level}. ${new Date(save.savedAt * 1000).toLocaleString()}`));
+    const remove = button("Delete", () => {
+      // The second click deletes, because it cannot be undone.
+      if (remove.textContent === "Delete") remove.textContent = "Really delete?";
+      else changeSaves("/api/delete-save", { id: save.id });
+    });
+    item.append(about, button("Load", () => loadGame(save.id, "saves-error")), remove);
+    return item;
+  }));
+}
+
+async function changeSaves(path, params) {
+  try {
+    renderSaves(await request(path, params));
+  } catch (error) {
+    byId("saves-error").textContent = error instanceof TypeError ? "The game program is not running any more." : error.message;
+  }
+}
+
+function openSaves() {
+  clearTimeout(timer);
+  byId("saves").showModal();
+  changeSaves("/api/saves");
+}
+
+byId("continue-game").addEventListener("click", () => loadGame("auto", "menu-error"));
+byId("open-saves").addEventListener("click", openSaves);
+byId("menu-saves").addEventListener("click", openSaves);
+byId("close-saves").addEventListener("click", () => byId("saves").close());
+byId("save-game").addEventListener("click", () => changeSaves("/api/save", {}));
 
 async function load() {
   try {
@@ -359,18 +549,13 @@ async function load() {
 
 byId("new-game").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (busy) return;
+  await moveFinished();
   busy = true;
   const data = new FormData(event.target);
   try {
-    state = await request("/api/new", Object.fromEntries(data));
-    selected = null;
-    seen = -1;
-    setPaused(false);
+    const next = await request("/api/new", Object.fromEntries(data));
     busy = false;
-    byId("menu").close();
-    render();
-    scheduleComputer();
+    showGame(next);
   } catch (error) {
     byId("menu-error").textContent = error instanceof TypeError ? "The game program is not running any more." : error.message;
   }
@@ -379,6 +564,10 @@ byId("new-game").addEventListener("submit", async (event) => {
 
 byId("new-game").addEventListener("change", (event) => {
   if (event.target.name === "mode") byId("name-field").hidden = event.target.value === "watch";
+  // Standard games need more time to end by themselves.
+  if (event.target.name === "board" && ["50", "100"].includes(byId("rounds").value)) {
+    byId("rounds").value = event.target.value === "quick" ? 50 : 100;
+  }
 });
 
 function setPaused(value) {
@@ -398,9 +587,11 @@ byId("open-rules").addEventListener("click", () => {
 });
 byId("close-rules").addEventListener("click", () => byId("rules").close());
 byId("menu").addEventListener("cancel", (event) => { if (state.phase === "none") event.preventDefault(); });
-for (const id of ["menu", "rules", "trade"]) byId(id).addEventListener("close", () => { if (state.phase !== "none") scheduleComputer(); });
+for (const id of ["menu", "rules", "trade", "saves"]) byId(id).addEventListener("close", () => { if (state.phase !== "none") scheduleComputer(); });
 byId("quit").addEventListener("click", async () => {
   try { await request("/api/quit", {}); } catch (error) { /* already stopped */ }
+  clearTimeout(timer);
+  state = { phase: "none" };
   document.body.replaceChildren(el("p", "goodbye", "Florin Trust has stopped. You can close this tab."));
 });
 

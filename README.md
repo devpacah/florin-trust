@@ -37,9 +37,12 @@ The turn order, the start square, buying and the winner work as in the Quick gam
 - 40 squares in a fixed order: 22 streets in 8 colour groups, 4 gates, 2 utilities, 2 taxes, 6 card squares and the 4 corners.
 - Everyone starts with 1500 florins. Passing or landing on the start pays 200.
 - **Auctions:** a property that its visitor does not buy goes to the highest bidder. Everyone may bid, also the visitor. Each bid is at least 10 higher than the last one.
-- **Trading:** before you roll, you can offer another player any mix of properties and money. Computers make offers too. A street cannot be traded while its group has buildings.
+- **Trading:** before you roll, you can offer another player any mix of properties, prison cards and money. Computers make offers too. A street cannot be traded while its group has buildings.
 - **Groups:** owning every street of a colour doubles the rent on its empty streets, and lets you build before you roll. Build evenly: no street may be more than one building ahead of its group. After four houses comes a hotel.
 - The bank has 32 houses and 12 hotels. A hotel gives four houses back.
+- **Mortgages:** before you roll you can mortgage a property for half its price. It charges no rent until you pay it off, which costs 10% more. A group with a mortgaged street cannot be built on.
+- **Selling buildings:** you get half of what they cost, and sell as evenly as you build. If the bank has too few houses to replace a hotel, all buildings of that group are sold together.
+- **Debts:** if you owe more than you have, you must sell or mortgage first. If even that is not enough, you are bankrupt. Your money, properties and prison cards go to the player you owe. If you owe the bank, your properties are auctioned.
 - Gates cost 200 and charge 25, 50, 100 or 200, depending on how many the owner has.
 - Utilities cost 150 and charge 4 times the dice, or 10 times if one player owns both.
 - The Tithe costs 200 and the Silk Tax 100.
@@ -54,14 +57,20 @@ Select a street on the board to see its price and rents.
 | Level | Behaviour |
 |---|---|
 | Easy | Buys or builds a quarter of the time, and spends down to its last florin |
-| Normal | Buys or builds 60% of the time, and keeps a reserve |
+| Normal | Buys or builds about half of the time, and keeps a reserve |
 | Hard | Always buys or builds, and keeps a reserve |
 
-The reserve is 30 florins on the Quick board. On the Standard board it is 100 for Normal and 400 for Hard. All levels judge bids and trades the same way: complete groups are worth more, and helping a rival counts against a trade.
+The reserve is 30 florins on the Quick board and 100 on the Standard board. All levels judge bids and trades the same way: complete groups are worth more, and helping a rival counts against a trade.
 
 ## Settings
 
 The menu lets you choose the board, your name, 2 to 6 players, the computer level, 2 to 1000 rounds and an optional game code. The same code with the same settings and choices repeats the same game. The code of the current game is shown in the menu and in the log.
+
+## Saved games
+
+The game you are playing is saved automatically, so you can close the program and choose **Continue your last game** later. **Saved games** keeps as many other games as you like. Starting a new game replaces the automatic save.
+
+Games are saved in your folder for program data: `~/.local/share/florin-trust` on Linux, `~/Library/Application Support/Florin Trust` on macOS and `%APPDATA%\Florin Trust` on Windows. A saved game holds the game code, the settings and every move. Loading plays the moves again, so damaged files are refused. A version of the game with other rules or other computer players also refuses older saves.
 
 ## Options
 
@@ -70,6 +79,7 @@ The menu lets you choose the board, your name, 2 to 6 players, the computer leve
 | `--port N` | Use a fixed port instead of a free one |
 | `--no-browser` | Only print the address |
 | `--log FILE` | Log file (default: `florin-trust.log` in the current folder, replaced at each start) |
+| `--saves FOLDER` | Where games are saved |
 | `--seed N` | Use this game code for every game that has no code of its own |
 | `--simulate N` | Play N computer-only games without the page and print a summary |
 | `--rounds N` | Rounds per simulated game, 2 to 1000 |
@@ -91,8 +101,10 @@ With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour ch
 |---|---|
 | `src/random`, `src/board`, `src/cards`, `src/game` | The rules. They show nothing and ask nothing |
 | `src/cpu` | The decisions of computer players |
+| `src/moves` | Moves written as text, used by the page and by saved games |
 | `src/event_text` | One English sentence for each game event |
-| `src/session`, `src/logger`, `src/json` | The current game, its log file and its data for the page |
+| `src/session`, `src/saves` | The current game, and the folder of saved games |
+| `src/logger`, `src/json` | The log file, and the data for the page |
 | `src/web_server`, `src/main` | Local web server and program options |
 | `web/` | The page. It is compiled into the program |
 | `tests/` | Rule, full-game and server tests |
@@ -100,10 +112,9 @@ With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour ch
 ## Known limitations
 
 - On the Quick board the first player still has a small advantage: about 30% of wins with four Hard players, instead of 25%.
-- Most Quick games are decided by the round limit. Standard games usually end by themselves after about 30 rounds.
-- The Standard game has no mortgages, and buildings cannot be sold, so a player who cannot pay is bankrupt at once. Their properties become free instead of going to the creditor.
-- Prison cards cannot be traded.
-- Games cannot be saved. Reloading the page is safe, but quitting the program ends the game.
+- Most Quick games are decided by the round limit. Standard games usually end by themselves after 40 to 65 rounds, so the menu suggests 100 rounds.
+- When mortgaged property changes hands, the new owner pays no interest until paying it off.
+- While you raise money for a debt, you cannot trade.
 - One game runs at a time.
 
 ## Credits

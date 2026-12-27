@@ -166,12 +166,16 @@ TEST_CASE("A Standard game can be played over HTTP") {
             CHECK(send("/api/bid", {{"amount", "ten"}}) == 400);
             const std::size_t at = body.find("\"minimum\":") + 10;
             const std::string minimum = body.substr(at, body.find('}', at) - at);
+            CHECK(send("/api/bid", {{"amount", "10 20"}}) == 400);
+            CHECK(send("/api/bid", {{"amount", "10\n20"}}) == 400);
             REQUIRE((minimum.size() > 2 ? send("/api/pass", {}) : send("/api/bid", {{"amount", minimum}})) == 200);
             ++bids;
         } else if (has("\"phase\":\"trade\"")) {
             CHECK(send("/api/answer", {{"choice", "maybe"}}) == 400);
             REQUIRE(send("/api/answer", {{"choice", "no"}}) == 200);
             ++offers;
+        } else if (has("\"phase\":\"pay\"")) {
+            REQUIRE(send("/api/raise", {}) == 200);
         } else if (has("\"phase\":\"buy\"")) {
             REQUIRE(send("/api/decide", {{"choice", step % 2 == 0 ? "yes" : "no"}}) == 200);
         } else {

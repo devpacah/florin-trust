@@ -84,10 +84,10 @@ inline florin::Game makeStandardGame(int players, florin::Board board, std::vect
     return florin::Game(config, std::move(board), std::make_unique<ScriptedRandom>(std::move(script)));
 }
 
-// Two or more human players with every Standard rule: auctions, trades, prison,
-// doubles and cards. After the turn order, a card draw uses one number: while a
+// Two or more human players with auctions, trades, prison, doubles and cards. After the turn order, a card draw uses one number: while a
 // deck is complete, it is the index of the card.
-inline florin::Game makeFullGame(int players, florin::Board board, std::vector<int> rolls, int cash = 1500) {
+inline florin::Game makeFullGame(int players, florin::Board board, std::vector<int> rolls, int cash = 1500,
+                                 bool mortgages = false, int houses = 32) {
     florin::GameConfig config;
     config.startingCash = cash;
     config.startBonus = 200;
@@ -96,6 +96,8 @@ inline florin::Game makeFullGame(int players, florin::Board board, std::vector<i
     config.auctions = true;
     config.trading = true;
     config.prison = true;
+    config.mortgages = mortgages;
+    config.houses = houses;
     std::vector<int> script;
     for (int i = 0; i < players; ++i) {
         config.players.push_back({std::string(1, static_cast<char>('A' + i)), true});

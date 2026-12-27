@@ -17,9 +17,11 @@
           <option value="1400">Slow</option>
           <option value="700" selected>Normal</option>
           <option value="120">Fast</option>
+          <option value="10">Instant</option>
         </select>
       </label>
       <button id="pause" type="button">Pause</button>
+      <button id="open-saves" type="button">Saved games</button>
       <button id="open-rules" type="button">Rules</button>
       <button id="open-menu" type="button">Menu</button>
     </nav>
@@ -47,6 +49,7 @@
   <dialog id="menu" aria-labelledby="menu-title">
     <form id="new-game">
       <h2 id="menu-title">New game</h2>
+      <p id="continue" hidden><button id="continue-game" type="button"></button></p>
       <fieldset>
         <legend>Board</legend>
         <label class="choice"><input type="radio" name="board" value="quick" checked> <span><b>Quick</b> 28 squares, small sums</span></label>
@@ -83,9 +86,21 @@
       <div class="buttons">
         <button class="primary" type="submit">Start game</button>
         <button id="close-menu" type="button">Back to game</button>
+        <button id="menu-saves" type="button">Saved games</button>
         <button id="quit" type="button" class="quiet">Quit</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="saves" aria-labelledby="saves-title">
+    <h2 id="saves-title">Saved games</h2>
+    <p class="hint">The game you are playing is also saved automatically.</p>
+    <ul id="save-list" class="save-list"></ul>
+    <p id="saves-error" class="error" role="alert"></p>
+    <div class="buttons">
+      <button id="save-game" type="button" class="primary">Save this game</button>
+      <button id="close-saves" type="button">Close</button>
+    </div>
   </dialog>
 
   <dialog id="trade" aria-labelledby="trade-title">
@@ -97,11 +112,13 @@
           <legend>You give</legend>
           <div id="give" class="goods"></div>
           <label class="field">Florins <input id="give-cash" type="number" min="0" step="1" value="0" required></label>
+          <label class="field" id="give-cards-field">Prison cards <input id="give-cards" type="number" min="0" step="1" value="0" required></label>
         </fieldset>
         <fieldset>
           <legend>You get</legend>
           <div id="take" class="goods"></div>
           <label class="field">Florins <input id="take-cash" type="number" min="0" step="1" value="0" required></label>
+          <label class="field" id="take-cards-field">Prison cards <input id="take-cards" type="number" min="0" step="1" value="0" required></label>
         </fieldset>
       </div>
       <p id="trade-error" class="error" role="alert"></p>
@@ -143,7 +160,7 @@
         <li>Everyone starts with 1500 florins. Passing or landing on the start pays 200.</li>
         <li>Land on a free property to buy it. If you do not, it is auctioned: everyone may bid, in steps of at least 10.</li>
         <li>Land on another player's property and you pay rent.</li>
-        <li>Before you roll, you can offer another player a trade of properties and money. Streets cannot be traded while their group has buildings.</li>
+        <li>Before you roll, you can offer another player a trade of properties, prison cards and money. Streets cannot be traded while their group has buildings.</li>
         <li>Own every street of one colour and the rent on its empty streets doubles.</li>
         <li>Then you can build, before you roll the dice. Build evenly: no street may be more than one building ahead of its group.</li>
         <li>After four houses comes a hotel. The bank has 32 houses and 12 hotels.</li>
@@ -153,10 +170,11 @@
         <li>In prison you can pay 50, use a card or roll a double. After the third failed roll you must pay. You still collect rent.</li>
         <li>On Fortune and Council you draw a card.</li>
         <li>Tax squares charge the amount shown on them.</li>
-        <li>If you cannot pay, you are bankrupt and your properties become free.</li>
+        <li>Before you roll you can also mortgage a property for half its price, or sell buildings for half of what they cost. A mortgaged property charges no rent. Paying it off costs 10% more.</li>
+        <li>If you owe more than you have, you must sell or mortgage. If even that is not enough, you are bankrupt: your properties go to the player you owe, or are auctioned if you owe the bank.</li>
         <li>The last player left wins. If the rounds run out first, the highest total wins: cash plus the price of your properties and buildings.</li>
       </ul>
-      <p>Select a square on the board to see its rents.</p>
+      <p>Select a square on the board to see its rents and what you can do with it. Point at a player or a line of the history to see the squares it is about.</p>
     </details>
     <div class="buttons"><button id="close-rules" type="button" class="primary">Close</button></div>
   </dialog>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,7 +14,8 @@ namespace florin {
 class WebServer {
 public:
     // A fixed seed repeats the same game; without one every game is different.
-    WebServer(Logger logger, std::optional<std::uint32_t> seed);
+    // Without a folder for saved games, saving is off.
+    WebServer(Logger logger, std::optional<std::uint32_t> seed, std::filesystem::path saves = {});
     ~WebServer();
     WebServer(const WebServer&) = delete;
     WebServer& operator=(const WebServer&) = delete;

@@ -1,9 +1,12 @@
 #include "session.h"
 
+#include <ctime>
 #include <stdexcept>
 #include <utility>
 
+#include "event_text.h"
 #include "json.h"
+#include "moves.h"
 
 namespace florin {
 
@@ -30,14 +33,57 @@ std::string checkedName(const std::string& text) {
     return name;
 }
 
+std::unique_ptr<Game> newGame(const GameSettings& settings, std::uint32_t seed) {
+    const GameConfig config = makeConfig(settings);
+    auto random = std::make_unique<SeededRandom>(seed);
+    Board board = makeBoard(settings.mode, *random);
+    return std::make_unique<Game>(config, std::move(board), std::move(random));
+}
+
+// FNV-1a over the text of every event. It changes if anything went differently.
+std::uint64_t fingerprint(const Game& game) {
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (const Event& event : game.events()) {
+        for (char c : describe(game, event)) {
+            hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+        }
+    }
+    return hash;
+}
+
 }  // namespace
+
+std::string name(Mode mode) { return mode == Mode::Quick ? "quick" : "standard"; }
+
+std::string name(Level level) {
+    return level == Level::Easy ? "easy" : level == Level::Normal ? "normal" : "hard";
+}
+
+std::optional<Mode> modeNamed(const std::string& text) {
+    for (const Mode mode : {Mode::Quick, Mode::Standard}) {
+        if (name(mode) == text) {
+            return mode;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<Level> levelNamed(const std::string& text) {
+    for (const Level level : {Level::Easy, Level::Normal, Level::Hard}) {
+        if (name(level) == text) {
+            return level;
+        }
+    }
+    return std::nullopt;
+}
 
 CpuStyle cpuStyle(Mode mode, Level level) {
     const bool quick = mode == Mode::Quick;
+    const int reserve = quick ? 30 : 100;
     switch (level) {
         case Level::Easy: return {0, 25};
-        case Level::Normal: return {quick ? 30 : 100, 60};
-        case Level::Hard: return {quick ? 30 : 400, 100};
+        case Level::Normal: return {reserve, quick ? 60 : 50};
+        case Level::Hard: return {reserve, 100};
     }
     return {};
 }
@@ -60,6 +106,7 @@ GameConfig makeConfig(const GameSettings& settings) {
         config.auctions = true;
         config.trading = true;
         config.prison = true;
+        config.mortgages = true;
     }
     if (settings.withHuman) {
         config.players.push_back({checkedName(settings.name), true});
@@ -70,29 +117,55 @@ GameConfig makeConfig(const GameSettings& settings) {
     return config;
 }
 
-void Session::start(const GameSettings& settings, std::uint32_t seed) {
-    const GameConfig config = makeConfig(settings);
-    auto random = std::make_unique<SeededRandom>(seed);
-    Board board = makeBoard(settings.mode, *random);
-    game_ = std::make_unique<Game>(config, std::move(board), std::move(random));
+void Session::begin(std::unique_ptr<Game> game, const GameSettings& settings, std::uint32_t seed) {
+    game_ = std::move(game);
+    settings_ = settings;
     seed_ = seed;
-    mode_ = settings.mode;
+    moves_.clear();
     ++version_;
-    logger_.startGame(std::string(mode_ == Mode::Quick ? "Quick" : "Standard") + " game, " + std::to_string(config.maxRounds) + " rounds, game code " + std::to_string(seed));
+    logger_.startGame(std::string(settings.mode == Mode::Quick ? "Quick" : "Standard") + " game, " +
+                      std::to_string(settings.rounds) + " rounds, game code " + std::to_string(seed));
     logger_.write(*game_);
 }
 
-void Session::apply(const std::function<void(Game&)>& move) {
+void Session::start(const GameSettings& settings, std::uint32_t seed) { begin(newGame(settings, seed), settings, seed); }
+
+void Session::play(const std::string& move) {
     if (!game_) {
         throw std::logic_error("No game has been started.");
     }
-    move(*game_);
+    applyMove(*game_, move);
+    moves_.push_back(move);
     ++version_;
     logger_.write(*game_);
 }
 
+SavedGame Session::save() const {
+    if (!game_ || game_->phase() == Phase::Over) {
+        throw std::runtime_error("There is no game to save.");
+    }
+    return {settings_, seed_, moves_, fingerprint(*game_), static_cast<long long>(std::time(nullptr)), game_->round()};
+}
+
+void Session::load(const SavedGame& saved) {
+    std::unique_ptr<Game> game;
+    try {
+        game = newGame(saved.settings, saved.seed);
+        for (const std::string& move : saved.moves) {
+            applyMove(*game, move);
+        }
+    } catch (const std::logic_error&) {
+        game.reset();
+    }
+    if (!game || fingerprint(*game) != saved.fingerprint) {
+        throw std::runtime_error("This saved game is damaged or comes from another version of Florin Trust.");
+    }
+    begin(std::move(game), saved.settings, saved.seed);
+    moves_ = saved.moves;
+}
+
 std::string Session::json() const {
-    return game_ ? gameToJson(*game_, version_, seed_, mode_ == Mode::Quick ? "quick" : "standard") : std::string("{\"phase\":\"none\"}");
+    return game_ ? gameToJson(*game_, version_, seed_, name(settings_.mode)) : std::string("{\"phase\":\"none\"}");
 }
 
 }  // namespace florin

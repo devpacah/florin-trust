@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <optional>
 #include <random>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "logger.h"
+#include "saves.h"
 #include "session.h"
 #include "web_server.h"
 
@@ -23,6 +25,7 @@ struct Options {
     bool openBrowser = true;
     bool help = false;
     std::string logPath = "florin-trust.log";
+    std::filesystem::path savePath = florin::SaveFolder::defaultPath();
     std::optional<std::uint32_t> seed;
     int simulate = 0;
     int rounds = 50;
@@ -37,6 +40,7 @@ void printHelp() {
                  "  --port N        use a fixed port instead of a free one\n"
                  "  --no-browser    only print the address\n"
                  "  --log FILE      log file (default: florin-trust.log)\n"
+                 "  --saves FOLDER  where games are saved (default: your folder for program data)\n"
                  "  --seed N        game code used when none is chosen in the menu\n"
                  "  --simulate N    play N computer-only games without the page and print a summary\n"
                  "  --rounds N      rounds per simulated game, 2 to 1000 (default: 50)\n"
@@ -73,6 +77,8 @@ Options parse(int argc, char* argv[]) {
             options.openBrowser = false;
         } else if (option == "--log") {
             options.logPath = value();
+        } else if (option == "--saves") {
+            options.savePath = value();
         } else if (option == "--port") {
             options.port = numberFor(option, value(), 1, 65535);
         } else if (option == "--seed") {
@@ -89,12 +95,10 @@ Options parse(int argc, char* argv[]) {
             options.mode = florin::Mode::Standard;
         } else if (option == "--level") {
             const std::string level = value();
-            if (level != "easy" && level != "normal" && level != "hard") {
+            if (!florin::levelNamed(level)) {
                 throw std::invalid_argument("The level must be easy, normal or hard.");
             }
-            options.level = level == "easy"   ? florin::Level::Easy
-                            : level == "hard" ? florin::Level::Hard
-                                              : florin::Level::Normal;
+            options.level = *florin::levelNamed(level);
         } else {
             throw std::invalid_argument("Unknown option: " + option);
         }
@@ -118,7 +122,7 @@ void simulate(const Options& options) {
         florin::Session session{florin::Logger{}};
         session.start(settings, firstSeed + static_cast<std::uint32_t>(i));
         while (session.game().phase() != florin::Phase::Over) {
-            session.apply([](florin::Game& game) { game.playCpuTurn(); });
+            session.play("cpu");
         }
         const florin::Game& game = session.game();
         const auto bankrupt = std::count_if(game.players().begin(), game.players().end(),
@@ -171,7 +175,7 @@ int run(int argc, char* argv[]) {
     if (!logger.ready()) {
         std::cerr << "Warning: cannot write the log file " << options.logPath << ". The game will not be logged.\n";
     }
-    florin::WebServer server(std::move(logger), options.seed);
+    florin::WebServer server(std::move(logger), options.seed, options.savePath);
     const std::optional<int> port = server.bind(options.port);
     if (!port) {
         std::cerr << "The port is not available. Try another one with --port.\n";

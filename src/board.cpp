@@ -9,6 +9,7 @@ namespace florin {
 void Square::release() {
     owner.reset();
     level = 0;
+    mortgaged = false;
 }
 
 Square makeSquare(SquareType type, std::string name) {

@@ -37,12 +37,16 @@ struct Square {
     std::vector<int> rents;
     std::optional<int> owner;  // player id
     int level = 0;             // buildings; the highest level is a hotel
+    bool mortgaged = false;    // charges no rent until it is paid off
 
     bool isProperty() const { return !rents.empty(); }
     int maxLevel() const { return buildPrice > 0 ? static_cast<int>(rents.size()) - 1 : 0; }
     bool hasHotel() const { return level > 0 && level == maxLevel(); }
-    // What was paid for the property and its buildings.
-    int value() const { return price + level * buildPrice; }
+    int mortgage() const { return price / 2; }
+    // Paying off a mortgage costs 10% interest, rounded up.
+    int redemption() const { return mortgage() + (mortgage() + 9) / 10; }
+    // The price of the property and its buildings, less the mortgage.
+    int value() const { return price + level * buildPrice - (mortgaged ? mortgage() : 0); }
     void release();
 };
 

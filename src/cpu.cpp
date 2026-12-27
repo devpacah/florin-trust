@@ -10,6 +10,7 @@ namespace florin {
 namespace {
 
 constexpr int groups = 10;
+constexpr int prisonCardWorth = 30;
 constexpr int roundsBeforeAskingAgain = 5;
 
 std::vector<int> ownersOf(const Board& board) {
@@ -48,10 +49,15 @@ void Game::playCpuTurn() {
         answer(affordable && tradeGain(id, trade_) > 0);
         return;
     }
+    if (phase_ == Phase::AwaitPayment) {
+        raiseMoney();
+        return;
+    }
     if (phase_ == Phase::AwaitRoll) {
         if (cpuPropose()) {
             return;  // the other player answers first
         }
+        cpuRedeem();
         cpuBuild();
         cpuLeavePrison();
         roll();
@@ -67,6 +73,61 @@ bool Game::cpuCanSpend(int price) {
         return false;
     }
     return style(id).chance >= 100 || random_->between(1, 100) <= style(id).chance;
+}
+
+// Gives up what costs the least rent for the money it brings.
+void Game::raiseMoney() {
+    if (phase_ != Phase::AwaitPayment) {
+        throw std::logic_error("There is nothing to pay.");
+    }
+    while (phase_ == Phase::AwaitPayment) {
+        int best = -1;
+        bool sell = false;
+        double bestLoss = 0;
+        const auto consider = [&](int index, bool isSale, double rentLost, int money) {
+            const double loss = rentLost / money;
+            if (best < 0 || loss < bestLoss) {
+                best = index;
+                sell = isSale;
+                bestLoss = loss;
+            }
+        };
+        for (int index : mortgageable()) {
+            const Square& square = board_[static_cast<std::size_t>(index)];
+            consider(index, false, rent(index) * (square.type == SquareType::Utility ? 7 : 1), square.mortgage());
+        }
+        for (int index : sellable()) {
+            const std::vector<int>& rents = board_[static_cast<std::size_t>(index)].rents;
+            const auto level = static_cast<std::size_t>(board_[static_cast<std::size_t>(index)].level);
+            consider(index, true, rents[level] - rents[level - 1], board_[static_cast<std::size_t>(index)].buildPrice / 2);
+        }
+        if (sell) {
+            sellBuilding(best);
+        } else {
+            mortgage(best);
+        }
+    }
+}
+
+// Pays off mortgages with spare money, complete groups first.
+void Game::cpuRedeem() {
+    for (;;) {
+        const int id = currentPlayer();
+        int best = -1;
+        int bestValue = 0;
+        for (int index : redeemable()) {
+            const Square& square = board_[static_cast<std::size_t>(index)];
+            const int value = square.price + (ownsGroup(id, square.group) ? 1000 : 0);
+            if (value > bestValue && at(id).cash - square.redemption() >= style(id).reserve) {
+                best = index;
+                bestValue = value;
+            }
+        }
+        if (best < 0) {
+            return;
+        }
+        redeem(best);
+    }
 }
 
 // Builds where the rent grows most for the money, for as long as it can spend.
@@ -127,7 +188,7 @@ double Game::estate(int player, const std::vector<int>& owners) const {
         price[group] += square.price;
         if (owners[i] == player) {
             ++owned[group];
-            total += square.price;
+            total += square.price - (square.mortgaged ? square.mortgage() : 0);
         }
     }
     double extra = 0;
@@ -148,7 +209,8 @@ double Game::tradeGain(int player, const Trade& trade) const {
     const int other = player == trade.from ? trade.to : trade.from;
     const std::vector<int> before = ownersOf(board_);
     const std::vector<int> after = ownersAfter(before, trade);
-    const int cash = player == trade.from ? -trade.cash : trade.cash;
+    const int paid = trade.cash + prisonCardWorth * (trade.giveCards - trade.takeCards);
+    const int cash = player == trade.from ? -paid : paid;
     const double mine = estate(player, after) - estate(player, before) + cash;
     const double theirs = estate(other, after) - estate(other, before) - cash;
     return mine - rivalry() * theirs;

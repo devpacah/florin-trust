@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FlorinTrust VERSION 0.4.0 LANGUAGES CXX)
+project(FlorinTrust VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,6 +16,7 @@ find_package(Threads REQUIRED)
 add_library(warnings INTERFACE)
 if(MSVC)
   target_compile_options(warnings INTERFACE /W4 /utf-8)
+  target_compile_definitions(warnings INTERFACE _CRT_SECURE_NO_WARNINGS)  # std::getenv
 else()
   target_compile_options(warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 endif()
@@ -27,7 +28,7 @@ endif()
 
 # Game rules. No input, output or networking in here.
 add_library(engine STATIC src/random.cpp src/board.cpp src/cards.cpp src/game.cpp src/cpu.cpp
-                          src/event_text.cpp)
+                          src/moves.cpp src/event_text.cpp)
 target_include_directories(engine PUBLIC src)
 target_link_libraries(engine PRIVATE warnings)
 
@@ -41,7 +42,7 @@ add_custom_command(
   DEPENDS ${WEB_FILES} cmake/embed_web.cmake
   VERBATIM)
 
-add_library(webapp STATIC src/json.cpp src/logger.cpp src/session.cpp src/web_server.cpp ${WEB_SOURCE})
+add_library(webapp STATIC src/json.cpp src/logger.cpp src/saves.cpp src/session.cpp src/web_server.cpp ${WEB_SOURCE})
 target_include_directories(webapp SYSTEM PUBLIC third_party/httplib)
 target_link_libraries(webapp PUBLIC engine Threads::Threads PRIVATE warnings)
 if(WIN32)
@@ -55,10 +56,11 @@ target_link_libraries(florin-trust PRIVATE webapp warnings)
 include(CTest)
 if(BUILD_TESTING)
   add_executable(florin-tests tests/main.cpp tests/engine_tests.cpp tests/standard_tests.cpp tests/turn_tests.cpp
+                               tests/money_tests.cpp tests/save_tests.cpp
                                tests/full_game_tests.cpp tests/web_tests.cpp)
   target_include_directories(florin-tests SYSTEM PRIVATE third_party/doctest)
   target_link_libraries(florin-tests PRIVATE webapp warnings)
-  foreach(suite engine random-moves full-games balance standard-easy standard-normal standard-hard standard-balance web)
+  foreach(suite engine random-moves full-games balance standard-easy standard-normal standard-hard standard-balance web saves)
     add_test(NAME ${suite} COMMAND florin-tests --test-suite=${suite})
   endforeach()
 endif()

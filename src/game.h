@@ -41,6 +41,8 @@ struct GameConfig {
     int hotels = 12;
     bool auctions = false;  // a property that is not bought goes to the highest bidder
     bool trading = false;
+    // Also selling buildings, and a bankrupt player's property goes to the creditor.
+    bool mortgages = false;
     bool prison = false;    // also extra rolls for doubles, and cards
     int seatBonus = 20;   // extra starting cash for each place later in the turn order
 };
@@ -69,6 +71,13 @@ struct Trade {
     std::vector<int> give{};
     std::vector<int> take{};
     int cash = 0;
+    int giveCards = 0;  // prison cards
+    int takeCards = 0;
+};
+
+struct Debt {
+    int amount = 0;
+    int creditor = -1;  // -1 for the bank
 };
 
 struct Auction {
@@ -109,6 +118,13 @@ enum class EventType {
     CardMoved,
     Received,  // from the bank, or from `other`
     Paid,      // to `other`
+    MustRaise,  // sell or mortgage to pay `amount`
+    Mortgaged,
+    Redeemed,
+    SoldBuilding,
+    SoldEverything,  // all buildings, in a bankruptcy
+    TookOver,        // `amount` properties of `other`
+    NoRent,
     Bankrupt,
     LastStanding,
     RoundLimit,
@@ -127,7 +143,7 @@ struct Event {
     Trade trade{};
 };
 
-enum class Phase { AwaitRoll, AwaitBuy, AwaitBuild, AwaitBid, AwaitTrade, Over };
+enum class Phase { AwaitRoll, AwaitBuy, AwaitBuild, AwaitBid, AwaitTrade, AwaitPayment, Over };
 
 // The rules of the game. It shows nothing and asks nothing: callers look at
 // phase(), make a move, and read the events that were added.
@@ -147,6 +163,12 @@ public:
     void propose(const Trade& trade);  // current player, before rolling
     void answer(bool accept);
     void leavePrison(bool withCard);  // before rolling; without a card it costs the fine
+    // Before rolling, or while a debt waits. The debt is paid as soon as there is
+    // enough money.
+    void mortgage(int square);
+    void sellBuilding(int square);
+    void redeem(int square);  // before rolling
+    void raiseMoney();        // chooses what to sell and mortgage for the player
     void playCpuTurn();
 
     Phase phase() const { return phase_; }
@@ -177,6 +199,13 @@ public:
     int rent(int square) const;
     // Squares where the current player may build before rolling.
     std::vector<int> buildable() const;
+    std::vector<int> mortgageable() const;
+    std::vector<int> sellable() const;
+    std::vector<int> redeemable() const;
+    // What selling a building there brings.
+    int salePrice(int square) const;
+    // The debt that waits for money.
+    Debt debt() const { return phase_ == Phase::AwaitPayment ? debts_.front().debt : Debt{}; }
     int housesLeft() const;
     int hotelsLeft() const;
 
@@ -193,13 +222,24 @@ private:
     void moveTo(int square, bool collectAtStart);
     void resolveSquare(CardRent cardRent = CardRent::None);
     void payRent(const Square& square, CardRent cardRent);
-    // False if the player could not pay and is bankrupt.
-    bool pay(int due, int creditor, EventType type);
+    struct Bill {
+        Debt debt;
+        EventType type;
+    };
+    enum class Then { FinishTurn, MoveByDice };
+    void owe(std::vector<Bill> bills, Then then = Then::FinishTurn);
+    void settle();
+    int raisable() const;
+    int highestLevel(int group) const;
+    bool groupMortgaged(int group) const;
+    void moveByDice();
     void arrest();
     void drawCard(int deck);
     void playCard(const Card& card, int deck);
     int nextSquare(SquareType type) const;
     void notBought();
+    void startAuction(int square);
+    void nextAuction();
     void continueAuction();
     void goBankrupt(int creditor, int due);
     void offer(int price, Phase next);
@@ -207,6 +247,7 @@ private:
     int groupCount(int player, int group) const;
     const CpuStyle& style(int player) const;
     bool cpuCanSpend(int price);
+    void cpuRedeem();
     void cpuBuild();
     void cpuLeavePrison();
     void cpuBid();
@@ -229,7 +270,10 @@ private:
     Dice lastDice_{};
     int doubles_ = 0;         // in a row, this turn
     bool extraRoll_ = false;  // the current player rolls again after this move
+    std::vector<Bill> debts_;
+    Then then_ = Then::FinishTurn;
     Auction auction_{};
+    std::vector<int> toAuction_;  // properties of a bankrupt player
     Trade trade_{};
     bool proposed_ = false;                       // a computer proposes once per turn
     std::vector<std::pair<Trade, int>> refused_;  // with the round of the refusal

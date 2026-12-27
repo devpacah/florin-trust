@@ -95,6 +95,14 @@ main { display: flex; gap: 1.25rem; padding: 0 1.25rem 1.25rem; align-items: fle
 .swatch { width: .8rem; height: .8rem; border-radius: 3px; flex: none; background: var(--group); }
 .square.rest, .square.start { background: #cfdad4; }
 .square.start { background: var(--green); color: #fff; }
+.mortgaged .strip { background: repeating-linear-gradient(135deg, var(--group) 0 4px, #cfd6d2 4px 8px); }
+.mortgaged .label { color: var(--muted); }
+.spotlight .square:not(.spot) { opacity: .4; }
+.board .square.spot { z-index: 2; overflow: visible; border-color: #b87a00; box-shadow: 0 0 0 4px #f0b429; }
+.board .square.spot-give { border-color: #8f2410; box-shadow: 0 0 0 4px #e0674a; }
+.tag { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 0 .35rem; border-radius: 4px; background: #f0b429; color: #1d2a30; font-size: .6875rem; font-weight: 700; white-space: nowrap; }
+.spot-give .tag { background: #8f2410; color: #fff; }
+@media (prefers-reduced-motion: no-preference) { .square { transition: opacity .15s; } }
 .square.can-build { outline: 2px dashed var(--green); outline-offset: -4px; }
 .board.large { --side: 11; gap: 2px; }
 .large .square { font-size: .6875rem; }
@@ -174,6 +182,22 @@ legend { padding: 0; margin-bottom: .35rem; color: var(--muted); }
 .field { display: grid; gap: .35rem; color: var(--muted); align-content: start; }
 .bid { display: flex; gap: .6rem; flex-wrap: wrap; justify-content: center; }
 .bid input { width: 6rem; padding: .5rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.offer { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; text-align: left; font-size: .9rem; }
+.offer > div { background: var(--paper); border: 1px solid var(--line); border-top: 4px solid #f0b429; border-radius: 8px; padding: .6rem .8rem; }
+.offer > div:last-child { border-top-color: #e0674a; }
+.offer h3 { margin: 0 0 .35rem; font-size: 1rem; }
+.offer p { margin: .25rem 0; }
+.offer-line { display: grid; grid-template-columns: auto 1fr; gap: 0 .5rem; align-items: center; }
+.offer-line small { grid-column: 2; color: var(--muted); }
+.card-actions { display: grid; gap: .4rem; margin-top: .5rem; }
+.players .gain, .players .loss { font-weight: 600; }
+.players .gain { color: #1c6b3c; }
+.players .loss { color: #a3260b; }
+.save-list { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: .5rem; max-height: 22rem; overflow-y: auto; }
+.save-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; }
+.save-list li > div { flex: 1 1 12rem; }
+.save-list small { display: block; color: var(--muted); }
+#continue button { width: 100%; }
 .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0 1.25rem; margin-top: 1rem; }
 .goods { display: grid; gap: .1rem; max-height: 14rem; overflow-y: auto; align-content: start; }
 .goods label { display: flex; align-items: center; gap: .5rem; padding: .25rem; cursor: pointer; }
@@ -205,11 +229,15 @@ th:first-child { text-align: left; }
   .centre { gap: .5rem; padding: .25rem; }
   .die { width: 2.25rem; height: 2.25rem; padding: .3rem; }
   .pip { width: .4rem; height: .4rem; }
-  .message { font-size: .875rem; }
+  .message { font-size: .875rem; min-height: 0; }
+  .offer { font-size: .75rem; gap: .4rem; }
+  .offer > div { padding: .35rem .5rem; }
+  .tag { font-size: .5625rem; padding: 0 .15rem; }
+  .bid { gap: .35rem; }
   .card { min-width: 0; font-size: .75rem; padding: .4rem .6rem; }
   /* Too small for names here: select a square to read it. */
   .large .property .label, .large .rest .label, .large .tax .label { display: none; }
   .large .token { width: .8rem; height: .8rem; }
 }
 .goodbye { padding: 3rem; text-align: center; font-size: 1.125rem; }
-.card button { margin-top: .5rem; width: 100%; }
+.card button { width: 100%; }
