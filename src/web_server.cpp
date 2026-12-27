@@ -42,10 +42,13 @@ void sendError(httplib::Response& response, int status, const std::string& messa
 }  // namespace
 
 struct WebServer::Impl {
+    using Move = std::function<void(const httplib::Request&, Game&)>;
+
     Impl(Logger logger, std::optional<std::uint32_t> fixedSeed) : session(std::move(logger)), seed(fixedSeed) {}
 
     void addRoutes();
-    void addMove(const std::string& path, std::function<void(const httplib::Request&, Game&)> move);
+    void addMove(const std::string& path, const Move& action);
+    void play(const httplib::Request& request, httplib::Response& response, const Move& action);
     void startGame(const httplib::Request& request, httplib::Response& response);
 
     httplib::Server server;
@@ -72,7 +75,7 @@ void WebServer::Impl::addRoutes() {
         return httplib::Server::HandlerResponse::Unhandled;
     });
 
-    const auto page = [this](const std::string& path, std::string (*content)(), const char* type) {
+    const auto page = [this](const std::string& path, std::string (*content)(), const std::string& type) {
         server.Get(path, [content, type](const httplib::Request&, httplib::Response& response) {
             response.set_content(content(), type);
         });
@@ -113,22 +116,26 @@ void WebServer::Impl::addRoutes() {
     addMove("/api/cpu", [](const httplib::Request&, Game& game) { game.playCpuTurn(); });
 }
 
-void WebServer::Impl::addMove(const std::string& path, std::function<void(const httplib::Request&, Game&)> move) {
-    server.Post(path, [this, move = std::move(move)](const httplib::Request& request, httplib::Response& response) {
-        const std::lock_guard<std::mutex> lock(mutex);
-        // A double click or a second tab sends an old version. Reply with the
-        // current state instead of moving twice.
-        if (parseNumber<long>(request.get_param_value("version")) != session.version()) {
-            sendJson(response, 409, session.json());
-            return;
-        }
-        try {
-            session.apply([&](Game& game) { move(request, game); });
-            sendJson(response, 200, session.json());
-        } catch (const std::logic_error& error) {
-            sendError(response, 400, error.what());
-        }
+void WebServer::Impl::addMove(const std::string& path, const Move& action) {
+    server.Post(path, [this, action](const httplib::Request& request, httplib::Response& response) {
+        play(request, response, action);
     });
+}
+
+void WebServer::Impl::play(const httplib::Request& request, httplib::Response& response, const Move& action) {
+    const std::lock_guard<std::mutex> lock(mutex);
+    // A double click or a second tab sends an old version. Reply with the
+    // current state instead of moving twice.
+    if (parseNumber<long>(request.get_param_value("version")) != session.version()) {
+        sendJson(response, 409, session.json());
+        return;
+    }
+    try {
+        session.apply([&request, &action](Game& game) { action(request, game); });
+        sendJson(response, 200, session.json());
+    } catch (const std::logic_error& error) {
+        sendError(response, 400, error.what());
+    }
 }
 
 void WebServer::Impl::startGame(const httplib::Request& request, httplib::Response& response) {
