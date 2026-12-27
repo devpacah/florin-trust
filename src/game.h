@@ -10,9 +10,17 @@
 
 namespace florin {
 
+// How a computer player spends. It buys or builds when at least `reserve`
+// florins are left afterwards, and then only `chance` percent of the time.
+struct CpuStyle {
+    int reserve = 30;
+    int chance = 100;
+};
+
 struct PlayerSetup {
     std::string name;
     bool human = false;
+    CpuStyle style{};
 };
 
 struct GameConfig {
@@ -23,6 +31,7 @@ struct GameConfig {
     int maxRounds = 50;
     int startingCash = 100;
     int startBonus = 20;  // paid when passing or landing on the start
+    int seatBonus = 20;   // extra starting cash for each place later in the turn order
 };
 
 struct Player {
@@ -42,6 +51,7 @@ struct Dice {
 enum class EventType {
     OrderRoll,
     OrderTie,
+    SeatBonus,
     RoundStarted,
     Moved,
     StartBonus,
@@ -93,7 +103,8 @@ public:
     const std::vector<int>& winners() const { return winners_; }
     // Price of the decision being waited for, or 0.
     int decisionPrice() const;
-    int score(int player) const { return at(player).cash; }
+    // Cash plus everything paid for the properties and buildings still owned.
+    int score(int player) const;
 
 private:
     Player& at(int player) { return players_[static_cast<std::size_t>(player)]; }
@@ -108,6 +119,7 @@ private:
     void goBankrupt(int creditor, int due);
     void offer(int price, Phase next);
     void finishTurn();
+    bool cpuAccepts();
     int activePlayers() const;
     void finishGame(EventType reason);
     void add(Event event) { events_.push_back(event); }

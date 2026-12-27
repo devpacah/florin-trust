@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include "game.h"
@@ -11,6 +12,6 @@ namespace florin {
 std::string jsonString(const std::string& text);
 
 // Everything the page needs. Only the newest events are included.
-std::string gameToJson(const Game& game, long version, std::size_t maxEvents = 80);
+std::string gameToJson(const Game& game, long version, std::uint32_t seed, std::size_t maxEvents = 80);
 
 }  // namespace florin

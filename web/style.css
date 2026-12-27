@@ -13,6 +13,8 @@
   --p1: #1f5fa8;
   --p2: #7a5a00;
   --p3: #6b3fa0;
+  --p4: #46545a;
+  --p5: #00756f;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -102,6 +104,7 @@ main { display: flex; gap: 1.25rem; padding: 0 1.25rem 1.25rem; align-items: fle
   font-weight: 700;
 }
 .p0 { --owner: var(--p0); } .p1 { --owner: var(--p1); } .p2 { --owner: var(--p2); } .p3 { --owner: var(--p3); }
+.p4 { --owner: var(--p4); } .p5 { --owner: var(--p5); }
 
 .centre {
   grid-area: 2 / 2 / 8 / 8;
@@ -144,8 +147,11 @@ fieldset { border: 0; padding: 0; margin: 0 0 1rem; display: grid; gap: .5rem; }
 legend { padding: 0; margin-bottom: .35rem; color: var(--muted); }
 .choice { display: flex; gap: .6rem; align-items: center; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .choice:has(:checked) { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
-.field { display: grid; gap: .35rem; color: var(--muted); }
-.field input { width: 8rem; padding: .5rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem 1rem; }
+.field { display: grid; gap: .35rem; color: var(--muted); align-content: start; }
+.hint { margin: .75rem 0 0; font-size: .875rem; color: var(--muted); }
+.field select { padding: .6rem .5rem; background: #fff; }
+.field input { width: 100%; padding: .5rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
 .error { color: #a3260b; margin: .5rem 0 0; min-height: 1.45em; }
 .buttons { display: flex; gap: .6rem; margin-top: .75rem; flex-wrap: wrap; }
 dialog ul { padding-left: 1.2rem; margin: 0 0 1rem; }

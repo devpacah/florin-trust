@@ -20,6 +20,17 @@ std::optional<int> Square::nextBuildingPrice() const {
     return building == Building::None ? housePrice : hotelPrice;
 }
 
+int Square::value() const {
+    int total = price;
+    if (building != Building::None) {
+        total += housePrice;
+    }
+    if (building == Building::Hotel) {
+        total += hotelPrice;
+    }
+    return total;
+}
+
 void Square::release() {
     owner.reset();
     building = Building::None;
@@ -36,9 +47,9 @@ Square makeSquare(SquareType type, std::string name) {
         square.rents = rents;
     };
     switch (type) {
-        case SquareType::Economy: setPrices(6, 3, {0, 2, 4}); break;
-        case SquareType::Standard: setPrices(10, 5, {0, 4, 8}); break;
-        case SquareType::Luxury: setPrices(20, 10, {0, 7, 14}); break;
+        case SquareType::Economy: setPrices(6, 3, {3, 9, 18}); break;
+        case SquareType::Standard: setPrices(10, 5, {5, 15, 30}); break;
+        case SquareType::Luxury: setPrices(20, 10, {10, 30, 60}); break;
         case SquareType::Start:
         case SquareType::Corner: break;
     }

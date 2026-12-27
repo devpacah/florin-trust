@@ -19,6 +19,8 @@ std::string describe(const Game& game, const Event& event) {
             return name(event.player) + " rolled " + dice() + " for the turn order.";
         case EventType::OrderTie:
             return "Tie: " + std::to_string(event.amount) + " players rolled again.";
+        case EventType::SeatBonus:
+            return name(event.player) + " received " + money(event.amount) + " extra for starting later.";
         case EventType::RoundStarted:
             return "Round " + std::to_string(event.amount);
         case EventType::Moved:
@@ -45,7 +47,7 @@ std::string describe(const Game& game, const Event& event) {
         case EventType::RoundLimit:
             return "The last round is over.";
         case EventType::Winner:
-            return name(event.player) + " won with " + money(event.amount) + ".";
+            return name(event.player) + " won with a total of " + money(event.amount) + ".";
     }
     return {};
 }

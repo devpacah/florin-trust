@@ -1,6 +1,8 @@
 #include "json.h"
 
 #include <cstdio>
+#include <numeric>
+#include <vector>
 
 #include "event_text.h"
 
@@ -58,9 +60,10 @@ std::string array(const Items& items, Write write) {
 
 std::string number(int value) { return std::to_string(value); }
 
-std::string playerJson(const Player& player) {
+std::string playerJson(const Game& game, int id) {
+    const Player& player = game.players()[static_cast<std::size_t>(id)];
     return "{\"name\":" + jsonString(player.name) + ",\"human\":" + text(player.human) +
-           ",\"cash\":" + number(player.cash) + ",\"position\":" + number(player.position) +
+           ",\"cash\":" + number(player.cash) + ",\"score\":" + number(game.score(id)) + ",\"position\":" + number(player.position) +
            ",\"bankrupt\":" + text(player.bankrupt) + "}";
 }
 
@@ -92,15 +95,17 @@ std::string jsonString(const std::string& value) {
     return out + "\"";
 }
 
-std::string gameToJson(const Game& game, long version, std::size_t maxEvents) {
+std::string gameToJson(const Game& game, long version, std::uint32_t seed, std::size_t maxEvents) {
     const Dice dice = game.lastDice();
-    std::string out = "{\"version\":" + std::to_string(version) + ",\"phase\":\"" + text(game.phase()) +
+    std::vector<int> ids(game.players().size());
+    std::iota(ids.begin(), ids.end(), 0);
+    std::string out = "{\"version\":" + std::to_string(version) + ",\"code\":" + std::to_string(seed) + ",\"phase\":\"" + text(game.phase()) +
                       "\",\"round\":" + number(game.round()) + ",\"maxRounds\":" + number(game.maxRounds()) +
                       ",\"current\":" + number(game.currentPlayer()) + ",\"dice\":[" + number(dice.first) + "," +
                       number(dice.second) + "],\"decisionPrice\":" + number(game.decisionPrice()) +
                       ",\"order\":" + array(game.turnOrder(), number) +
                       ",\"winners\":" + array(game.winners(), number) +
-                      ",\"players\":" + array(game.players(), playerJson) +
+                      ",\"players\":" + array(ids, [&game](int id) { return playerJson(game, id); }) +
                       ",\"squares\":" + array(game.board(), squareJson) + ",\"events\":[";
 
     const std::vector<Event>& events = game.events();

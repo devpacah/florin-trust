@@ -142,12 +142,21 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
     const std::lock_guard<std::mutex> lock(mutex);
     const std::string mode = request.get_param_value("mode");
     const auto rounds = parseNumber<int>(request.get_param_value("rounds"));
-    if ((mode != "play" && mode != "watch") || !rounds) {
-        sendError(response, 400, "Choose a game type and a whole number of rounds.");
+    const auto players = parseNumber<int>(request.get_param_value("players"));
+    if ((mode != "play" && mode != "watch") || !rounds || !players) {
+        sendError(response, 400, "Choose a game type and whole numbers of players and rounds.");
+        return;
+    }
+    // A game code repeats an earlier board and its dice.
+    const std::string codeText = request.get_param_value("code");
+    const auto code = codeText.empty() ? std::optional<std::uint32_t>(seed ? *seed : std::random_device{}())
+                                       : parseNumber<std::uint32_t>(codeText);
+    if (!code) {
+        sendError(response, 400, "The game code must be a whole number from 0 to 4294967295.");
         return;
     }
     try {
-        session.start(quickConfig(mode == "play", *rounds), seed ? *seed : std::random_device{}());
+        session.start(quickConfig({mode == "play", request.get_param_value("name"), *players, *rounds}), *code);
         sendJson(response, 200, session.json());
     } catch (const std::invalid_argument& error) {
         sendError(response, 400, error.what());

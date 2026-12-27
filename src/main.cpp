@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -9,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "logger.h"
 #include "session.h"
@@ -24,6 +26,7 @@ struct Options {
     std::optional<std::uint32_t> seed;
     int simulate = 0;
     int rounds = 50;
+    int players = 4;
 };
 
 void printHelp() {
@@ -32,9 +35,10 @@ void printHelp() {
                  "  --port N        use a fixed port instead of a free one\n"
                  "  --no-browser    only print the address\n"
                  "  --log FILE      log file (default: florin-trust.log)\n"
-                 "  --seed N        repeat the same game every time\n"
+                 "  --seed N        game code used when none is chosen in the menu\n"
                  "  --simulate N    play N computer-only games without the page and print a summary\n"
                  "  --rounds N      rounds per simulated game, 2 to 1000 (default: 50)\n"
+                 "  --players N     players per simulated game, 2 to 6 (default: 4)\n"
                  "  --help          show this text\n";
 }
 
@@ -74,6 +78,9 @@ Options parse(int argc, char* argv[]) {
         } else if (option == "--rounds") {
             options.rounds = numberFor(option, value(), florin::GameConfig::minRounds,
                                        florin::GameConfig::maxRoundsAllowed);
+        } else if (option == "--players") {
+            options.players = numberFor(option, value(), florin::QuickSettings::minPlayers,
+                                        florin::QuickSettings::maxPlayers);
         } else {
             throw std::invalid_argument("Unknown option: " + option);
         }
@@ -83,13 +90,14 @@ Options parse(int argc, char* argv[]) {
 
 void simulate(const Options& options) {
     const std::uint32_t firstSeed = options.seed ? *options.seed : std::random_device{}();
+    const florin::GameConfig config = florin::quickConfig({false, "", options.players, options.rounds});
     int withBankruptcy = 0;
     int lastStanding = 0;
     double winningScore = 0;
-    double totalCash = 0;
+    std::vector<double> winsBySeat(config.players.size());
     for (int i = 0; i < options.simulate; ++i) {
         florin::Session session{florin::Logger{}};
-        session.start(florin::quickConfig(false, options.rounds), firstSeed + static_cast<std::uint32_t>(i));
+        session.start(config, firstSeed + static_cast<std::uint32_t>(i));
         while (session.game().phase() != florin::Phase::Over) {
             session.apply([](florin::Game& game) { game.playCpuTurn(); });
         }
@@ -97,18 +105,23 @@ void simulate(const Options& options) {
         const auto bankrupt = std::count_if(game.players().begin(), game.players().end(),
                                             [](const florin::Player& p) { return p.bankrupt; });
         withBankruptcy += bankrupt > 0 ? 1 : 0;
-        lastStanding += bankrupt == 3 ? 1 : 0;
+        lastStanding += bankrupt == options.players - 1 ? 1 : 0;
         winningScore += game.score(game.winners().front());
-        for (const florin::Player& player : game.players()) {
-            totalCash += player.cash;
+        for (std::size_t seat = 0; seat < winsBySeat.size(); ++seat) {
+            if (std::count(game.winners().begin(), game.winners().end(), game.turnOrder()[seat]) > 0) {
+                winsBySeat[seat] += 1.0 / static_cast<double>(game.winners().size());
+            }
         }
     }
     const double games = options.simulate;
-    std::cout << "Games: " << options.simulate << ", rounds: " << options.rounds << ", first seed: " << firstSeed
-              << "\nGames with a bankruptcy: " << 100.0 * withBankruptcy / games
+    std::cout << "Games: " << options.simulate << ", players: " << options.players << ", rounds: " << options.rounds
+              << ", first seed: " << firstSeed << "\nGames with a bankruptcy: " << 100.0 * withBankruptcy / games
               << "%\nGames with one player left: " << 100.0 * lastStanding / games
-              << "%\nAverage winning score: " << winningScore / games
-              << "\nAverage cash per player: " << totalCash / games / 4.0 << '\n';
+              << "%\nAverage winning total: " << winningScore / games << "\nWins by turn order:";
+    for (double wins : winsBySeat) {
+        std::cout << ' ' << 100.0 * wins / games << '%';
+    }
+    std::cout << '\n';
 }
 
 void openBrowser(const std::string& url) {

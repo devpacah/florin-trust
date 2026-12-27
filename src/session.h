@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -11,8 +12,19 @@
 
 namespace florin {
 
-// Three computer players, plus a human or a fourth computer player.
-GameConfig quickConfig(bool withHuman, int rounds);
+struct QuickSettings {
+    static constexpr int minPlayers = 2;
+    static constexpr int maxPlayers = 6;
+    static constexpr std::size_t maxNameLength = 16;
+
+    bool withHuman = true;
+    std::string name = "You";
+    int players = 4;  // including the human
+    int rounds = 50;
+};
+
+// Throws std::invalid_argument if a setting is not allowed.
+GameConfig quickConfig(const QuickSettings& settings);
 
 // The one game being played, and its log. Not thread-safe: the server locks it.
 class Session {
@@ -31,6 +43,7 @@ public:
 private:
     Logger logger_;
     std::unique_ptr<Game> game_;
+    std::uint32_t seed_ = 0;
     long version_ = 0;
 };
 

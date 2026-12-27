@@ -26,6 +26,8 @@ struct Square {
     int rent() const;
     // Price of the next building, or nothing once there is a hotel.
     std::optional<int> nextBuildingPrice() const;
+    // What was paid for the property and its buildings.
+    int value() const;
     void release();
 };
 

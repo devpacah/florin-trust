@@ -124,7 +124,7 @@ function renderBoard() {
 
 function token(id) {
   const player = state.players[id];
-  return el("span", `token p${id}`, player.human ? "Y" : player.name.slice(-1));
+  return el("span", `token p${id}`, player.human ? [...player.name][0].toUpperCase() : player.name.slice(-1));
 }
 
 function renderCard() {
@@ -136,6 +136,7 @@ function renderCard() {
   const square = state.squares[index];
   const rows = [
     ["Price", square.price],
+    ["Rent, empty", square.rents[0]],
     ["House", `${square.housePrice}, rent ${square.rents[1]}`],
     ["Hotel", `${square.hotelPrice}, rent ${square.rents[2]}`],
     ["Owner", square.owner === null ? "Free" : state.players[square.owner].name],
@@ -168,7 +169,7 @@ function renderTurn() {
 
   if (state.phase === "over") {
     const names = state.winners.map((id) => state.players[id].name);
-    const best = florins(state.players[state.winners[0]].cash);
+    const best = `a total of ${florins(state.players[state.winners[0]].score)}`;
     message = names.length > 1 ? `${names.join(" and ")} share the win with ${best} each.`
       : names[0] === "You" ? `You win with ${best}.` : `${names[0]} wins with ${best}.`;
     actions.push(button("New game", openMenu, true));
@@ -197,7 +198,8 @@ function renderPlayers() {
     if (id === state.current && state.phase !== "over") item.classList.add("current");
     const count = state.squares.filter((square) => square.owner === id).length;
     item.append(token(id), el("span", "", player.name), el("span", "cash", player.bankrupt ? "" : florins(player.cash)));
-    item.append(el("small", "", player.bankrupt ? "Bankrupt" : `${count} ${count === 1 ? "property" : "properties"}`));
+    item.append(el("small", "", player.bankrupt ? "Bankrupt"
+      : `${count} ${count === 1 ? "property" : "properties"}, total ${player.score}`));
     return item;
   }));
 }
@@ -227,6 +229,7 @@ function openMenu() {
   clearTimeout(timer);
   byId("menu-error").textContent = "";
   byId("close-menu").hidden = state.phase === "none";
+  byId("current-code").textContent = state.phase === "none" ? "" : ` This game: ${state.code}.`;
   if (!byId("menu").open) byId("menu").showModal();
 }
 
@@ -248,7 +251,7 @@ byId("new-game").addEventListener("submit", async (event) => {
   busy = true;
   const data = new FormData(event.target);
   try {
-    state = await request("/api/new", { mode: data.get("mode"), rounds: data.get("rounds") });
+    state = await request("/api/new", Object.fromEntries(data));
     selected = null;
     setPaused(false);
     busy = false;
@@ -259,6 +262,10 @@ byId("new-game").addEventListener("submit", async (event) => {
     byId("menu-error").textContent = error instanceof TypeError ? "The game program is not running any more." : error.message;
   }
   busy = false;
+});
+
+byId("new-game").addEventListener("change", (event) => {
+  if (event.target.name === "mode") byId("name-field").hidden = event.target.value === "watch";
 });
 
 function setPaused(value) {

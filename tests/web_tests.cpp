@@ -64,7 +64,7 @@ TEST_CASE("The page and its files are served") {
 TEST_CASE("Requests from other sites are refused") {
     Running app;
     httplib::Client client("127.0.0.1", app.port);
-    const auto noHeader = client.Post("/api/new", httplib::Params{{"mode", "play"}, {"rounds", "10"}});
+    const auto noHeader = client.Post("/api/new", httplib::Params{{"mode", "play"}, {"players", "4"}, {"rounds", "10"}});
     REQUIRE(noHeader);
     CHECK(noHeader->status == 403);
     const auto otherHost = client.Get("/api/state", httplib::Headers{{"Host", "example.com"}});
@@ -77,20 +77,46 @@ TEST_CASE("The number of rounds must be a whole number from 2 to 1000") {
     Running app;
     for (const char* rounds : {"", "1", "1001", "-5", "2.9", "3abc", "3 9", "99999999999"}) {
         CAPTURE(rounds);
-        const auto response = app.post("/api/new", {{"mode", "play"}, {"rounds", rounds}});
+        const auto response = app.post("/api/new", {{"mode", "play"}, {"players", "4"}, {"rounds", rounds}});
         REQUIRE(response);
         CHECK(response->status == 400);
     }
     for (const char* rounds : {"2", "1000"}) {
-        const auto response = app.post("/api/new", {{"mode", "play"}, {"rounds", rounds}});
+        const auto response = app.post("/api/new", {{"mode", "play"}, {"players", "4"}, {"rounds", rounds}});
         REQUIRE(response);
         CHECK(response->status == 200);
     }
 }
 
+TEST_CASE("Players, name and game code are checked") {
+    Running app;
+    const auto start = [&app](const std::string& players, const std::string& name, const std::string& code) {
+        auto response = app.post("/api/new", {{"mode", "play"}, {"rounds", "10"}, {"players", players},
+                                              {"name", name}, {"code", code}});
+        REQUIRE(response);
+        return std::move(*response);
+    };
+    for (const char* players : {"", "1", "7", "two"}) {
+        CHECK(start(players, "Ada", "").status == 400);
+    }
+    CHECK(start("4", "seventeen letters", "").status == 400);
+    CHECK(start("4", "line\nbreak", "").status == 400);
+    CHECK(start("4", "Ada", "-1").status == 400);
+    CHECK(start("4", "Ada", "4294967296").status == 400);
+
+    CHECK(contains(start("2", "  Ada  ", "").body, "\"name\":\"Ada\""));
+    CHECK(contains(start("2", "", "").body, "\"name\":\"You\""));
+    CHECK(start("6", "\xC3\x88\xC3\x88\xC3\x88\xC3\x88\xC3\x88\xC3\x88\xC3\x88\xC3\x88\xC3\x88", "").status == 200);
+
+    const std::string first = start("3", "Ada", "123").body;
+    const std::string second = start("3", "Ada", "123").body;
+    CHECK(contains(first, "\"code\":123,"));
+    CHECK(first.substr(first.find("\"phase\"")) == second.substr(second.find("\"phase\"")));
+}
+
 TEST_CASE("A repeated click does not move twice") {
     Running app;
-    const auto started = app.post("/api/new", {{"mode", "watch"}, {"rounds", "10"}});
+    const auto started = app.post("/api/new", {{"mode", "watch"}, {"players", "4"}, {"rounds", "10"}});
     REQUIRE(started);
     const std::string version = versionOf(started->body);
     const auto first = app.post("/api/cpu", {{"version", version}});
@@ -110,7 +136,7 @@ TEST_CASE("A whole game over HTTP is written to the log") {
     const std::string path = "florin-test.log";
     {
         Running app{Logger(path)};
-        auto response = app.post("/api/new", {{"mode", "watch"}, {"rounds", "3"}});
+        auto response = app.post("/api/new", {{"mode", "watch"}, {"players", "4"}, {"rounds", "3"}});
         REQUIRE(response);
         while (!contains(response->body, "\"phase\":\"over\"")) {
             response = app.post("/api/cpu", {{"version", versionOf(response->body)}});

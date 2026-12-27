@@ -11,10 +11,10 @@ using namespace florin;
 
 namespace {
 
-Game playGame(std::uint32_t seed, int rounds, int cash, int startBonus = 20) {
+Game playGame(std::uint32_t seed, int rounds, int cash, int startBonus = 20, int players = 4) {
     auto random = std::make_unique<SeededRandom>(seed);
     Board board = makeQuickBoard(*random);
-    GameConfig config = quickConfig(false, rounds);
+    GameConfig config = quickConfig({false, "", players, rounds});
     config.startingCash = cash;
     config.startBonus = startBonus;
     Game game(config, std::move(board), std::move(random));
@@ -26,10 +26,10 @@ Game playGame(std::uint32_t seed, int rounds, int cash, int startBonus = 20) {
 
 // Reads the events of a finished game and checks that every rule was kept.
 void checkGame(const Game& game, int cash) {
-    std::set<int> alive{0, 1, 2, 3};
+    std::set<int> alive(game.turnOrder().begin(), game.turnOrder().end());
     std::vector<int> expected;  // players still to move this round
     int round = 0;
-    int money = 4 * cash;
+    int money = static_cast<int>(game.players().size()) * cash;
     bool over = false;
 
     for (const Event& event : game.events()) {
@@ -48,6 +48,7 @@ void checkGame(const Game& game, int cash) {
                 REQUIRE(event.player == expected.front());
                 expected.erase(expected.begin());
                 break;
+            case EventType::SeatBonus:
             case EventType::StartBonus: money += event.amount; break;
             case EventType::Bought:
             case EventType::Built: money -= event.amount; break;
@@ -96,6 +97,51 @@ TEST_CASE("Normal games keep every rule") {
         CAPTURE(seed);
         checkGame(playGame(seed, 50, 100), 100);
     }
+}
+
+TEST_CASE("Games with 2 to 6 players keep every rule") {
+    for (int players = 2; players <= 6; ++players) {
+        for (std::uint32_t seed = 0; seed < 200; ++seed) {
+            CAPTURE(players);
+            CAPTURE(seed);
+            checkGame(playGame(seed, 100, 100, 20, players), 100);
+        }
+    }
+}
+
+// BAL-01 and BAL-02, with wide limits so that only a real change in balance fails.
+TEST_CASE("Buying pays off and bankruptcy is a real risk") {
+    const CpuStyle careful{};
+    const CpuStyle never{1000000, 100};
+    const CpuStyle random{0, 25};
+    const auto firstPlayerWins = [&careful](CpuStyle style) {
+        double wins = 0;
+        for (std::uint32_t seed = 0; seed < 1000; ++seed) {
+            GameConfig config;
+            config.players = {{"A", false, style}, {"B", false, careful}, {"C", false, careful}, {"D", false, careful}};
+            auto source = std::make_unique<SeededRandom>(seed);
+            Board board = makeQuickBoard(*source);
+            Game game(config, std::move(board), std::move(source));
+            while (game.phase() != Phase::Over) {
+                game.playCpuTurn();
+            }
+            if (std::count(game.winners().begin(), game.winners().end(), 0) > 0) {
+                wins += 1.0 / static_cast<double>(game.winners().size());
+            }
+        }
+        return wins / 1000;
+    };
+    CHECK(firstPlayerWins(never) < 0.02);
+    CHECK(firstPlayerWins(random) < 0.05);
+    CHECK(firstPlayerWins(careful) > 0.18);
+    CHECK(firstPlayerWins(careful) < 0.32);
+
+    int withBankruptcy = 0;
+    for (std::uint32_t seed = 0; seed < 1000; ++seed) {
+        withBankruptcy += countEvents(playGame(seed, 50, 100), EventType::Bankrupt) > 0 ? 1 : 0;
+    }
+    CHECK(withBankruptcy > 300);
+    CHECK(withBankruptcy < 650);
 }
 
 TEST_CASE("Poor players reach bankruptcy and last-player endings") {

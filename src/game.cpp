@@ -24,6 +24,12 @@ Game::Game(GameConfig config, Board board, std::unique_ptr<Random> random)
         players_.push_back({setup.name, setup.human, config_.startingCash, 0, false});
     }
     order_ = rollForOrder(everyone);
+    // Early players claim squares first, so later ones start with more cash.
+    for (std::size_t seat = 1; seat < order_.size() && config_.seatBonus > 0; ++seat) {
+        const int bonus = config_.seatBonus * static_cast<int>(seat);
+        at(order_[seat]).cash += bonus;
+        add({EventType::SeatBonus, order_[seat], -1, bonus});
+    }
     add({EventType::RoundStarted, -1, -1, round_});
 }
 
@@ -165,8 +171,17 @@ void Game::playCpuTurn() {
     }
     roll();
     if (phase_ == Phase::AwaitBuy || phase_ == Phase::AwaitBuild) {
-        decide(random_->between(1, 4) == 1);
+        decide(cpuAccepts());
     }
+}
+
+bool Game::cpuAccepts() {
+    const int id = currentPlayer();
+    const CpuStyle style = config_.players[static_cast<std::size_t>(id)].style;
+    if (at(id).cash - decisionPrice() < style.reserve) {
+        return false;
+    }
+    return style.chance >= 100 || random_->between(1, 100) <= style.chance;
 }
 
 void Game::payRent(Square& square) {
@@ -200,6 +215,16 @@ void Game::goBankrupt(int creditor, int due) {
             square.release();
         }
     }
+}
+
+int Game::score(int player) const {
+    int total = at(player).cash;
+    for (const Square& square : board_) {
+        if (square.owner == player) {
+            total += square.value();
+        }
+    }
+    return total;
 }
 
 int Game::activePlayers() const {

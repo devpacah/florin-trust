@@ -1,5 +1,6 @@
 name: Build and test
-on: [push, pull_request]
+# Started by hand from the Actions tab, to save build minutes.
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:

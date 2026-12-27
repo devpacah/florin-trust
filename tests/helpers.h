@@ -53,6 +53,7 @@ inline florin::Game makeGame(int players, florin::Board board, std::vector<int> 
     florin::GameConfig config;
     config.startingCash = cash;
     config.maxRounds = rounds;
+    config.seatBonus = 0;
     std::vector<int> script;
     for (int i = 0; i < players; ++i) {
         config.players.push_back({std::string(1, static_cast<char>('A' + i)), true});
