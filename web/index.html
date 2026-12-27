@@ -93,8 +93,17 @@
           <label class="field">Auction what nobody buys
             <select id="auctions" name="auctions"><option value="on">On</option><option value="off" selected>Off</option></select>
           </label>
+          <label class="field">Double pay for landing on the start
+            <select id="doubleStart" name="doubleStart"><option value="on">On</option><option value="off" selected>Off</option></select>
+          </label>
+          <label class="field standard-only">Trading
+            <select id="trading" name="trading"><option value="on" selected>On</option><option value="off">Off</option></select>
+          </label>
+          <label class="field standard-only">Taxes and fines wait on the Piazza
+            <select id="pot" name="pot"><option value="on">On</option><option value="off" selected>Off</option></select>
+          </label>
         </div>
-        <p class="hint">Choosing a board sets its usual rules. More money makes Quick games longer.</p>
+        <p class="hint">Choosing a board sets its usual rules. More money makes Quick games longer.<span class="standard-only"> Without trading, most Standard games last until the final round.</span></p>
       </details>
       <p class="hint">A game code repeats the same board and dice.<span id="current-code"></span></p>
       <p id="menu-error" class="error" role="alert"></p>

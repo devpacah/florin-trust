@@ -43,6 +43,8 @@ std::string describe(const Game& game, const Event& event) {
         case EventType::RoundStarted: return "Round " + std::to_string(event.amount);
         case EventType::Moved: return name(event.player) + " rolled " + dice() + " and moved to " + square() + ".";
         case EventType::StartBonus: return name(event.player) + " collected " + money(event.amount) + " at the start.";
+        case EventType::PotCollected:
+            return name(event.player) + " took " + money(event.amount) + " from the pot on " + square() + ".";
         case EventType::RentPaid:
             return name(event.player) + " paid " + money(event.amount) + " rent to " + receiver() + ".";
         case EventType::TaxPaid: return name(event.player) + " paid " + money(event.amount) + " tax.";
@@ -77,7 +79,9 @@ std::string describe(const Game& game, const Event& event) {
         case EventType::CardMoved: return name(event.player) + " moved to " + square() + ".";
         case EventType::Received:
             return name(event.player) + " received " + money(event.amount) + " from " + receiver() + ".";
-        case EventType::Paid: return name(event.player) + " paid " + money(event.amount) + " to " + receiver() + ".";
+        case EventType::Paid:
+            return name(event.player) + " paid " + money(event.amount) + " to " +
+                   (event.other < 0 && game.config().pot ? "the pot" : receiver()) + ".";
         case EventType::NothingToDo:
             if (game.board().at(static_cast<std::size_t>(event.square)).type == SquareType::Prison) {
                 return name(event.player) + " only visited the prison.";

@@ -66,8 +66,13 @@ Open **House rules** in the menu to change these. Choosing a board sets its usua
 |---|---|---|
 | Starting money, 10 to 10000 florins | 100 | 1500 |
 | Auction what nobody buys | Off | On |
+| Double pay for landing exactly on the start | Off | Off |
+| Trading | Not available | On |
+| Taxes and fines wait on the Piazza | Not available | Off |
 
 On the Quick board, each place later in the turn order adds a fifth of the starting money, and bids rise by at least 1 florin instead of 10. With 200 florins or more, the round limit decides most Quick games. With much less than 100, the last players have an advantage.
+
+With the last rule, everything players pay the bank for taxes, prison and cards goes into a pot. Whoever lands on the Piazza takes it. Without trading, colour groups are rarely completed, so about two in three Standard games last until round 100.
 
 ## Computer levels
 

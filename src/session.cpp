@@ -58,6 +58,12 @@ std::uint64_t fingerprint(const Game& game) {
 
 }  // namespace
 
+std::string onOff(bool on) { return on ? "on" : "off"; }
+
+std::optional<bool> isOn(const std::string& text) {
+    return text == "on" ? std::optional<bool>(true) : text == "off" ? std::optional<bool>(false) : std::nullopt;
+}
+
 std::string name(Mode mode) { return mode == Mode::Quick ? "quick" : "standard"; }
 
 std::string name(Level level) { return level == Level::Easy ? "easy" : level == Level::Normal ? "normal" : "hard"; }
@@ -123,6 +129,12 @@ GameConfig makeConfig(const GameSettings& settings) {
         }
     }
     config.auctions = settings.auctions.value_or(config.auctions);
+    config.doubleStart = settings.doubleStart;
+    if (settings.mode == Mode::Quick && (settings.pot || settings.trading.value_or(false))) {
+        throw std::invalid_argument("Trading and the pot need the Standard board.");
+    }
+    config.trading = settings.trading.value_or(config.trading);
+    config.pot = settings.pot;
     const std::size_t people = settings.people.size();
     if (people > static_cast<std::size_t>(settings.players)) {
         throw std::invalid_argument("There are more people than players.");
@@ -151,8 +163,9 @@ void Session::begin(std::unique_ptr<Game> game, const GameSettings& settings, st
     ++version_;
     logger_.startGame(std::string(settings.mode == Mode::Quick ? "Quick" : "Standard") + " game, " +
                       std::to_string(settings.rounds) + " rounds, " + std::to_string(game_->config().startingCash) +
-                      " florins to start, auctions " + (game_->config().auctions ? "on" : "off") + ", game code " +
-                      std::to_string(seed));
+                      " florins to start, auctions " + onOff(game_->config().auctions) + ", trading " +
+                      onOff(game_->config().trading) + ", double start " + onOff(game_->config().doubleStart) +
+                      ", pot " + onOff(game_->config().pot) + ", game code " + std::to_string(seed));
     logger_.write(*game_);
 }
 

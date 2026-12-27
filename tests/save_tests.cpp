@@ -88,6 +88,9 @@ TEST_CASE("House rules are part of a saved game") {
         GameSettings settings = settingsFor(mode, 3);
         settings.startingCash = 321;
         settings.auctions = mode == Mode::Quick;
+        settings.doubleStart = true;
+        settings.pot = mode == Mode::Standard;
+        settings.trading = false;
         Session original{Logger{}};
         original.start(settings, 3);
         playSteps(original, 20);
@@ -95,6 +98,9 @@ TEST_CASE("House rules are part of a saved game") {
         const auto saved = fromText(text);
         REQUIRE(saved);
         CHECK(saved->settings.startingCash == 321);
+        CHECK(saved->settings.doubleStart);
+        CHECK(saved->settings.pot == (mode == Mode::Standard));
+        CHECK(saved->settings.trading == false);
         CHECK(saved->settings.auctions == (mode == Mode::Quick));
         Session copy{Logger{}};
         copy.load(*saved);
@@ -107,22 +113,34 @@ TEST_CASE("House rules are part of a saved game") {
         };
         CHECK_FALSE(changed("cash 321", "cash 9"));
         CHECK_FALSE(changed("cash 321", "cash many"));
+        CHECK_FALSE(changed("double-start on", "double-start yes"));
+        CHECK_FALSE(changed("trading off", "trading "));
+        CHECK_FALSE(changed("pot o", "pot x"));
         CHECK_FALSE(changed(mode == Mode::Quick ? "auctions on" : "auctions off", "auctions maybe"));
     }
 }
 
-TEST_CASE("Saved games of version 1.0 follow the usual rules") {
+TEST_CASE("Saved games of versions 1.0 and 1.1 follow the usual rules") {
     Session session{Logger{}};
     session.start(settingsFor(Mode::Standard, 4), 4);
     playSteps(session, 30);
-    std::string text = toText(session.save());
-    text.replace(text.find("save 3"), 6, "save 2");
-    const std::string added = "cash 1500\nauctions on\n";
-    text.erase(text.find(added), added.size());
-    REQUIRE(fromText(text));
-    Session copy{Logger{}};
-    copy.load(*fromText(text));
-    CHECK(withoutVersion(copy.json()) == withoutVersion(session.json()));
+    for (const std::string format : {"2", "3"}) {
+        CAPTURE(format);
+        std::string text = toText(session.save());
+        const auto replace = [&text](const std::string& from, const std::string& to) {
+            REQUIRE(text.find(from) != std::string::npos);
+            text.replace(text.find(from), from.size(), to);
+        };
+        replace("save 4", "save " + format);
+        replace("double-start off\ntrading on\npot off\n", "");
+        if (format == "2") {
+            replace("cash 1500\nauctions on\n", "");
+        }
+        REQUIRE(fromText(text));
+        Session copy{Logger{}};
+        copy.load(*fromText(text));
+        CHECK(withoutVersion(copy.json()) == withoutVersion(session.json()));
+    }
 }
 
 TEST_CASE("Mortgages and sales are part of a saved game") {
@@ -180,7 +198,7 @@ TEST_CASE("Damaged and changed saved games are refused") {
         REQUIRE(at != std::string::npos);
         return copy.replace(at, from.size(), to);
     };
-    CHECK_FALSE(fromText(changed("florin-trust-save 3", "florin-trust-save 4")));
+    CHECK_FALSE(fromText(changed("florin-trust-save 4", "florin-trust-save 5")));
     CHECK_FALSE(fromText(changed("board standard", "board round")));
     CHECK_FALSE(fromText(changed("moves ", "moves 9")));
     CHECK_FALSE(fromText("not a saved game"));

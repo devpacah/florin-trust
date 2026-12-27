@@ -20,9 +20,11 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr const char* header = "florin-trust-save 3";
-constexpr const char* secondHeader = "florin-trust-save 2";  // version 1.0: no house rules
-constexpr const char* firstHeader = "florin-trust-save 1";   // version 0.5: one person at most
+// The number at the end is the version of the format. Older ones can still be read:
+// 1 (Florin Trust 0.5) knows at most one person, 2 (1.0) no house rules, and 3 (1.1)
+// only the starting money and auctions.
+constexpr const char* header = "florin-trust-save ";
+constexpr int currentFormat = 4;
 constexpr std::uintmax_t largestFile = 8'000'000;
 
 template <typename Number>
@@ -54,15 +56,16 @@ std::string environment(const char* name) {
 std::string toText(const SavedGame& game) {
     const GameConfig config = makeConfig(game.settings);
     std::ostringstream out;
-    out << header << "\nsaved " << game.savedAt << "\nround " << game.round << "\nboard " << name(game.settings.mode)
-        << "\npeople " << game.settings.people.size();
+    out << header << currentFormat << "\nsaved " << game.savedAt << "\nround " << game.round << "\nboard "
+        << name(game.settings.mode) << "\npeople " << game.settings.people.size();
     for (const std::string& person : game.settings.people) {
         out << "\nname " << person;
     }
     out << "\nplayers " << game.settings.players << "\nrounds " << game.settings.rounds << "\nlevel "
-        << name(game.settings.level) << "\ncash " << config.startingCash << "\nauctions "
-        << (config.auctions ? "on" : "off") << "\ncode " << game.seed << "\nfingerprint " << game.fingerprint
-        << "\nmoves " << game.moves.size() << '\n';
+        << name(game.settings.level) << "\ncash " << config.startingCash << "\nauctions " << onOff(config.auctions)
+        << "\ndouble-start " << onOff(config.doubleStart) << "\ntrading " << onOff(config.trading) << "\npot "
+        << onOff(config.pot) << "\ncode " << game.seed << "\nfingerprint " << game.fingerprint << "\nmoves "
+        << game.moves.size() << '\n';
     for (const std::string& move : game.moves) {
         out << move << '\n';
     }
@@ -73,11 +76,15 @@ std::string toText(const SavedGame& game) {
 std::optional<SavedGame> fromText(const std::string& text) {
     std::istringstream in(text);
     std::string line;
-    if (!std::getline(in, line) || (line != header && line != secondHeader && line != firstHeader)) {
+    const std::string start = header;
+    if (!std::getline(in, line) || line.compare(0, start.size(), start) != 0) {
         return std::nullopt;
     }
-    const bool first = line == firstHeader;
-    const bool houseRules = line == header;
+    const int format = number<int>(line.substr(start.size())).value_or(0);
+    if (format < 1 || format > currentFormat) {
+        return std::nullopt;
+    }
+    const bool first = format == 1;
     // Every line is "key value", always in the same order.
     bool complete = true;
     const auto value = [&](const std::string& key) {
@@ -106,13 +113,19 @@ std::optional<SavedGame> fromText(const std::string& text) {
     const auto level = levelNamed(value("level"));
     std::optional<int> cash;
     std::optional<bool> auctions;
-    if (houseRules) {
+    std::optional<bool> doubleStart = false;
+    std::optional<bool> trading;
+    std::optional<bool> pot = false;
+    if (format >= 3) {
         cash = number<int>(value("cash"));
-        const std::string choice = value("auctions");
-        if (!cash || (choice != "on" && choice != "off")) {
-            return std::nullopt;
-        }
-        auctions = choice == "on";
+        auctions = isOn(value("auctions"));
+        complete = complete && cash && auctions;
+    }
+    if (format >= 4) {
+        doubleStart = isOn(value("double-start"));
+        trading = isOn(value("trading"));
+        pot = isOn(value("pot"));
+        complete = complete && doubleStart && trading && pot;
     }
     const auto seed = number<std::uint32_t>(value("code"));
     const auto fingerprint = number<std::uint64_t>(value("fingerprint"));
@@ -121,7 +134,7 @@ std::optional<SavedGame> fromText(const std::string& text) {
         return std::nullopt;
     }
     SavedGame game;
-    game.settings = {*mode, people, *players, *rounds, *level, cash, auctions};
+    game.settings = {*mode, people, *players, *rounds, *level, cash, auctions, *doubleStart, trading, *pot};
     game.seed = *seed;
     game.fingerprint = *fingerprint;
     game.savedAt = *savedAt;

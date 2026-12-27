@@ -90,6 +90,25 @@ TEST_CASE("House rules can be chosen and are checked") {
         CHECK(start("quick", cash, "on").status == 400);
     }
     CHECK(start("quick", "100", "maybe").status == 400);
+    const auto rule = [&app](const std::string& board, const std::string& key, const std::string& value) {
+        auto response = app.post("/api/new", {{"mode", "play"},
+                                              {"rounds", "10"},
+                                              {"players", "4"},
+                                              {"board", board},
+                                              {"level", "normal"},
+                                              {key, value}});
+        REQUIRE(response);
+        return std::move(*response);
+    };
+    for (const char* key : {"pot", "trading", "doubleStart"}) {
+        CAPTURE(key);
+        CHECK(rule("standard", key, "yes").status == 400);
+        CHECK(rule("standard", key, "on").status == 200);
+        CHECK(rule("standard", key, "off").status == 200);
+        CHECK(rule("quick", key, "on").status == (std::string(key) == "doubleStart" ? 200 : 400));
+    }
+    CHECK(contains(rule("standard", "pot", "on").body, "\"trading\":true,\"doubleStart\":false,\"pot\":0"));
+    CHECK(contains(rule("standard", "trading", "off").body, "\"trading\":false,\"doubleStart\":false,\"pot\":null"));
     CHECK(contains(start("standard", "", "").body, "\"startingCash\":1500,\"auctions\":true"));
     CHECK(contains(start("quick", "", "").body, "\"startingCash\":100,\"auctions\":false"));
     CHECK(contains(start("standard", "10000", "off").body, "\"startingCash\":10000,\"auctions\":false"));

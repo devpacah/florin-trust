@@ -261,9 +261,19 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
     // House rules. Without them, the usual rules of the board apply.
     const std::string cashText = request.get_param_value("cash");
     const auto cash = parseNumber<int>(cashText);
-    const std::string auctions = request.get_param_value("auctions");
-    if ((!cashText.empty() && !cash) || (!auctions.empty() && auctions != "on" && auctions != "off")) {
-        sendError(response, 400, "The starting money must be a whole number, and auctions on or off.");
+    bool valid = cashText.empty() || cash;
+    const auto choice = [&request, &valid](const char* key) {
+        const std::string text = request.get_param_value(key);
+        const auto on = isOn(text);
+        valid = valid && (text.empty() || on);
+        return on;
+    };
+    const auto auctions = choice("auctions");
+    const auto doubleStart = choice("doubleStart");
+    const auto trading = choice("trading");
+    const auto pot = choice("pot");
+    if (!valid) {
+        sendError(response, 400, "The starting money must be a whole number, and the other house rules on or off.");
         return;
     }
     // A game code repeats an earlier board and its dice.
@@ -289,9 +299,10 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
         settings.rounds = *rounds;
         settings.level = *levelNamed(level);
         settings.startingCash = cash;
-        if (!auctions.empty()) {
-            settings.auctions = auctions == "on";
-        }
+        settings.auctions = auctions;
+        settings.doubleStart = doubleStart.value_or(false);
+        settings.trading = trading;
+        settings.pot = pot.value_or(false);
         session.start(settings, *code);
         savedRound = 0;
         sendJson(response, 200, session.json());

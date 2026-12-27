@@ -62,6 +62,7 @@ const char* category(EventType type) {
         case EventType::SoldEverything:
         case EventType::Received:
         case EventType::Paid:
+        case EventType::PotCollected:
         case EventType::StartBonus: return "money";
         case EventType::Bought:
         case EventType::AuctionWon:
@@ -198,6 +199,8 @@ std::string gameToJson(const Game& game, long version, std::uint32_t seed, const
         ",\"mode\":" + jsonString(mode) + ",\"phase\":\"" + text(game.phase()) +
         "\",\"round\":" + number(game.round()) + ",\"maxRounds\":" + number(game.maxRounds()) +
         ",\"startingCash\":" + number(game.config().startingCash) + ",\"auctions\":" + text(game.config().auctions) +
+        ",\"trading\":" + text(game.config().trading) + ",\"doubleStart\":" + text(game.config().doubleStart) +
+        ",\"pot\":" + (game.config().pot ? number(game.pot()) : "null") +
         ",\"current\":" + number(game.currentPlayer()) + ",\"actor\":" + number(game.actor()) +
         ",\"canTrade\":" + text(game.canTrade()) + ",\"auction\":" + auctionJson(game) +
         ",\"trade\":" + tradeJson(game) + ",\"debt\":" + debtJson(game) +

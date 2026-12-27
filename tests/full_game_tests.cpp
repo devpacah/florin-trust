@@ -61,6 +61,7 @@ void checkGame(const Game& game, int cash) {
     std::vector<int> expected;  // players still to move this round
     int round = 0;
     int money = static_cast<int>(game.players().size()) * cash;
+    int pot = 0;
     bool over = false;
     int rollsAgain = -1;
     int sameRoll = -1;
@@ -98,17 +99,29 @@ void checkGame(const Game& game, int cash) {
                 expected.erase(expected.begin());
                 break;
             case EventType::ExtraRoll: rollsAgain = event.player; break;
+            case EventType::PotCollected:
+                REQUIRE(event.amount == pot);
+                pot = 0;
+                money += event.amount;
+                break;
             case EventType::Received: money += event.other < 0 ? event.amount : 0; break;
-            case EventType::Paid: money -= event.other < 0 ? event.amount : 0; break;
+            case EventType::TaxPaid:
+            case EventType::Paid:
+                money -= event.other < 0 ? event.amount : 0;
+                pot += event.other < 0 && game.config().pot ? event.amount : 0;
+                break;
             case EventType::Mortgaged:
             case EventType::SoldBuilding:
             case EventType::SoldEverything:
-            case EventType::SeatBonus:
-            case EventType::StartBonus: money += event.amount; break;
+            case EventType::SeatBonus: money += event.amount; break;
+            case EventType::StartBonus:
+                REQUIRE(event.amount ==
+                        game.config().startBonus * (game.config().doubleStart && event.square == 0 ? 2 : 1));
+                money += event.amount;
+                break;
             case EventType::Bought:
             case EventType::AuctionWon:
             case EventType::Redeemed:
-            case EventType::TaxPaid:
             case EventType::Built: money -= event.amount; break;
             case EventType::Bankrupt:
                 alive.erase(event.player);
@@ -128,6 +141,7 @@ void checkGame(const Game& game, int cash) {
         }
     }
     REQUIRE(over);
+    REQUIRE(pot == game.pot());
     REQUIRE(countEvents(game, EventType::LastStanding) + countEvents(game, EventType::RoundLimit) == 1);
 
     int total = 0;
@@ -245,6 +259,27 @@ TEST_CASE("Games with house rules keep every rule") {
             }
             CHECK((won > 0) == auctions);
         }
+    }
+}
+
+TEST_CASE("The pot, double start and no trading keep every rule") {
+    for (int rules = 0; rules < 8; ++rules) {
+        CAPTURE(rules);
+        int collected = 0;
+        int trades = 0;
+        for (std::uint32_t seed = 0; seed < 60; ++seed) {
+            CAPTURE(seed);
+            GameConfig config = cpuConfig(Mode::Standard, Level::Hard, 4, 60);
+            config.pot = (rules & 1) != 0;
+            config.doubleStart = (rules & 2) != 0;
+            config.trading = (rules & 4) != 0;
+            const Game game = finish(config, Mode::Standard, seed);
+            checkGame(game, 1500);
+            collected += countEvents(game, EventType::PotCollected);
+            trades += countEvents(game, EventType::TradeOffered);
+        }
+        CHECK((collected > 0) == ((rules & 1) != 0));
+        CHECK((trades > 0) == ((rules & 4) != 0));
     }
 }
 

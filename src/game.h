@@ -42,6 +42,8 @@ struct GameConfig {
     bool auctions = false;  // a property that is not bought goes to the highest bidder
     int bidStep = 10;       // how much higher each bid must be
     bool trading = false;
+    bool doubleStart = false;  // landing exactly on the start pays twice
+    bool pot = false;          // what players pay the bank waits for whoever lands on a rest square
     // Also selling buildings, and a bankrupt player's property goes to the creditor.
     bool mortgages = false;
     bool prison = false;  // also extra rolls for doubles, and cards
@@ -95,6 +97,7 @@ enum class EventType {
     RoundStarted,
     Moved,
     StartBonus,
+    PotCollected,
     RentPaid,
     TaxPaid,
     Bought,
@@ -209,6 +212,7 @@ public:
     int salePrice(int square) const;
     // The debt that waits for money.
     Debt debt() const { return phase_ == Phase::AwaitPayment ? debts_.front().debt : Debt{}; }
+    int pot() const { return pot_; }
     int housesLeft() const;
     int hotelsLeft() const;
 
@@ -232,6 +236,7 @@ private:
     enum class Then { FinishTurn, MoveByDice };
     void owe(std::vector<Bill> bills, Then then = Then::FinishTurn);
     void settle();
+    void payBank(int amount);
     int raisable() const;
     int highestLevel(int group) const;
     bool groupMortgaged(int group) const;
@@ -272,6 +277,7 @@ private:
     int round_ = 1;
     Phase phase_ = Phase::AwaitRoll;
     Dice lastDice_{};
+    int pot_ = 0;
     int doubles_ = 0;         // in a row, this turn
     bool extraRoll_ = false;  // the current player rolls again after this move
     std::vector<Bill> debts_;

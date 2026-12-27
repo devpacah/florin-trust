@@ -116,8 +116,8 @@ TEST_CASE("Saved games of version 0.5 can still be loaded") {
         REQUIRE(text.find(from) != std::string::npos);
         text.replace(text.find(from), from.size(), to);
     };
-    replace("florin-trust-save 3", "florin-trust-save 1");
-    replace("cash 1500\nauctions on\n", "");
+    replace("florin-trust-save 4", "florin-trust-save 1");
+    replace("cash 1500\nauctions on\ndouble-start off\ntrading on\npot off\n", "");
     replace("people 1", "human 1");
     REQUIRE(fromText(text));
     CHECK(fromText(text)->settings.people == std::vector<std::string>{"Ada"});
@@ -144,6 +144,17 @@ TEST_CASE("House rules change only what they say") {
     CHECK(makeConfig(settings).seatBonus == 0);
     CHECK_FALSE(makeConfig(settings).auctions);
     CHECK(makeConfig(settings).trading);
+    CHECK_FALSE(makeConfig(settings).pot);
+    settings.pot = true;
+    settings.trading = false;
+    settings.doubleStart = true;
+    CHECK(makeConfig(settings).pot);
+    CHECK(makeConfig(settings).doubleStart);
+    CHECK_FALSE(makeConfig(settings).trading);
+    settings.mode = Mode::Quick;
+    CHECK_THROWS_AS(makeConfig(settings), std::invalid_argument);
+    settings.pot = false;
+    CHECK(makeConfig(settings).doubleStart);
     settings.startingCash = 9;
     CHECK_THROWS_AS(makeConfig(settings), std::invalid_argument);
 }

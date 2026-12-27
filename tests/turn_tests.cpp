@@ -1,7 +1,9 @@
 #include <doctest.h>
 
+#include <algorithm>
 #include <numeric>
 
+#include "event_text.h"
 #include "helpers.h"
 #include "session.h"
 
@@ -421,6 +423,36 @@ TEST_SUITE_END();
 TEST_SUITE_BEGIN("random-moves");
 
 // Random legal and illegal moves by human players. Nothing may break the rules.
+TEST_CASE("The pot on the Piazza") {
+    GameConfig config;
+    config.startingCash = 1500;
+    config.startBonus = 200;
+    config.seatBonus = 0;
+    config.buildOnLanding = false;
+    config.prison = true;
+    config.pot = true;
+    config.players = {{"A", true}, {"B", true}};
+    // After the turn order: A pays the Tithe, B visits the prison, A too, then B and A reach the Piazza.
+    std::vector<int> rolls{6, 6, 5, 6, 1, 3, 4, 6, 1, 5, 4, 6, 4, 6};
+    Game game(config, makeStandardBoard(), std::make_unique<ScriptedRandom>(rolls));
+    game.roll();
+    CHECK(game.pot() == 200);
+    CHECK(cash(game, 0) == 1300);
+    game.roll();
+    game.roll();
+    game.roll();
+    CHECK(game.board()[20].name == "Piazza");
+    CHECK(cash(game, 1) == 1700);
+    CHECK(game.pot() == 0);
+    const auto taken = std::find_if(game.events().begin(), game.events().end(),
+                                    [](const Event& e) { return e.type == EventType::PotCollected; });
+    REQUIRE(taken != game.events().end());
+    CHECK(describe(game, *taken) == "B took 200 florins from the pot on Piazza.");
+    game.roll();
+    CHECK(cash(game, 0) == 1300);
+    CHECK(countEvents(game, EventType::PotCollected) == 1);
+}
+
 TEST_CASE("Random moves never break the game") {
     int trades = 0;
     int auctions = 0;

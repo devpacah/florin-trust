@@ -171,7 +171,8 @@ function renderBoard() {
     }
     const label = el("span", "label");
     label.append(el("b", "", square.property || large ? square.name : TYPE_NAMES[square.type]));
-    const detail = square.owner !== null ? rentText(square) : square.price > 0 ? square.price : large ? "" : square.name;
+    const pot = square.type === "rest" && state.pot !== null ? `pot ${state.pot}` : "";
+    const detail = pot || (square.owner !== null ? rentText(square) : square.price > 0 ? square.price : large ? "" : square.name);
     label.append(el("span", "", detail));
     node.append(label);
 
@@ -186,7 +187,7 @@ function renderBoard() {
 
     const owner = square.owner === null ? "" : `, owned by ${state.players[square.owner].name}`;
     const here = visitors.length ? `, here: ${visitors.join(", ")}` : "";
-    node.setAttribute("aria-label", `${square.name}, ${TYPE_NAMES[square.type]}${owner}${here}`);
+    node.setAttribute("aria-label", `${square.name}, ${TYPE_NAMES[square.type]}${pot && `, ${pot} florins`}${owner}${here}`);
     node.addEventListener("click", () => {
       selected = selected === index ? null : index;
       renderCard();
@@ -593,12 +594,25 @@ byId("new-game").addEventListener("change", (event) => {
     const quick = event.target.value === "quick";
     byId("cash").value = quick ? 100 : 1500;
     byId("auctions").value = quick ? "off" : "on";
+    byId("doubleStart").value = byId("pot").value = "off";
+    byId("trading").value = "on";
+    showBoardRules();
   }
   // Standard games need more time to end by themselves.
   if (event.target.name === "board" && ["50", "100"].includes(byId("rounds").value)) {
     byId("rounds").value = event.target.value === "quick" ? 50 : 100;
   }
 });
+
+// Quick has no taxes, Piazza or groups. Disabled choices are not sent.
+function showBoardRules() {
+  const quick = new FormData(byId("new-game")).get("board") === "quick";
+  document.querySelectorAll(".standard-only").forEach((field) => {
+    field.hidden = quick;
+    if (field.lastElementChild) field.lastElementChild.disabled = quick;
+  });
+}
+showBoardRules();
 
 // The browser can only point at a wrong amount while it is visible.
 byId("cash").addEventListener("invalid", () => { byId("house-rules").open = true; });
@@ -774,7 +788,10 @@ byId("open-rules").addEventListener("click", () => {
   for (const name of ["quick", "standard"]) byId(`rules-${name}`).open = name === mode;
   const now = byId("house-rules-now");
   now.hidden = state.phase === "none";
-  now.textContent = `This game: ${florins(state.startingCash)} to start, auctions ${state.auctions ? "on" : "off"}.`;
+  const rules = [["auctions", state.auctions], ["double pay for landing on the start", state.doubleStart]];
+  if (state.mode === "standard") rules.push(["trading", state.trading], ["the pot on the Piazza", state.pot !== null]);
+  const names = (on) => rules.filter((rule) => rule[1] === on).map((rule) => rule[0]).join(", ") || "nothing";
+  now.textContent = `This game: ${florins(state.startingCash)} to start. On: ${names(true)}. Off: ${names(false)}.`;
   byId("rules").showModal();
 });
 byId("close-rules").addEventListener("click", () => byId("rules").close());

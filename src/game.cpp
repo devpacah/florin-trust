@@ -145,8 +145,10 @@ void Game::moveTo(int square, bool collectAtStart) {
     const bool passedStart = square <= at(id).position;
     at(id).position = square;
     if (passedStart && collectAtStart) {
-        at(id).cash += config_.startBonus;
-        add({EventType::StartBonus, id, square, config_.startBonus});
+        const bool landed = board_[static_cast<std::size_t>(square)].type == SquareType::Start;
+        const int bonus = config_.startBonus * (config_.doubleStart && landed ? 2 : 1);
+        at(id).cash += bonus;
+        add({EventType::StartBonus, id, square, bonus});
     }
 }
 
@@ -167,6 +169,12 @@ void Game::resolveSquare(CardRent cardRent) {
         payRent(square, cardRent);
     } else if (square.isProperty() && config_.buildOnLanding && square.level < square.maxLevel()) {
         offer(square.buildPrice, Phase::AwaitBuild);
+    } else if (square.type == SquareType::Rest && pot_ > 0) {
+        const int amount = pot_;
+        pot_ = 0;
+        at(id).cash += amount;
+        add({EventType::PotCollected, id, at(id).position, amount});
+        finishTurn();
     } else {
         add({EventType::NothingToDo, id, at(id).position});
         finishTurn();
@@ -198,6 +206,7 @@ void Game::leavePrison(bool withCard) {
             throw std::logic_error("You cannot afford the fine.");
         }
         player.cash -= prisonFine;
+        payBank(prisonFine);
         add({EventType::Paid, id, player.position, prisonFine, prisonFine});
     }
     player.prisonTurn = 0;
@@ -723,6 +732,8 @@ void Game::settle() {
         at(id).cash -= due;
         if (creditor >= 0) {
             at(creditor).cash += due;
+        } else {
+            payBank(due);
         }
         add({bill.type, id, at(id).position, due, due, creditor});
     }
@@ -732,6 +743,9 @@ void Game::settle() {
         finishTurn();
     }
 }
+
+// Taxes, fines and cards. The bank keeps it, unless the house rule collects it.
+void Game::payBank(int amount) { pot_ += config_.pot ? amount : 0; }
 
 void Game::payRent(const Square& square, CardRent cardRent) {
     if (square.mortgaged) {

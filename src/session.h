@@ -16,6 +16,8 @@ namespace florin {
 enum class Mode { Quick, Standard };
 enum class Level { Easy, Normal, Hard };
 
+std::string onOff(bool on);
+std::optional<bool> isOn(const std::string& text);
 std::string name(Mode mode);
 std::string name(Level level);
 std::optional<Mode> modeNamed(const std::string& text);
@@ -36,6 +38,9 @@ struct GameSettings {
     // House rules. Empty means the usual rule of the board.
     std::optional<int> startingCash{};
     std::optional<bool> auctions{};
+    bool doubleStart = false;
+    std::optional<bool> trading{};  // this and the pot only on the Standard board
+    bool pot = false;
 };
 
 // Throws std::invalid_argument if a setting is not allowed.
