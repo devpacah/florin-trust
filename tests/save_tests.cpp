@@ -26,7 +26,7 @@ struct TemporaryFolder {
 GameSettings settingsFor(Mode mode, std::uint32_t seed) {
     GameSettings settings;
     settings.mode = mode;
-    settings.name = "Ada B";
+    settings.people = {"Ada B"};
     settings.players = 2 + static_cast<int>(seed % 5);
     settings.level = Level::Hard;
     return settings;
@@ -83,6 +83,43 @@ TEST_CASE("A loaded game continues exactly like the original") {
     }
 }
 
+TEST_CASE("Mortgages and sales are part of a saved game") {
+    int mortgages = 0;
+    int redeemed = 0;
+    int sales = 0;
+    for (std::uint32_t seed = 0; seed < 30; ++seed) {
+        CAPTURE(seed);
+        Session original{Logger{}};
+        original.start(settingsFor(Mode::Standard, seed), seed);
+        for (int turn = 0; turn < 60 && original.game().phase() != Phase::Over; ++turn) {
+            playSteps(original, 5);
+            const Game& game = original.game();
+            if (!game.players()[static_cast<std::size_t>(game.actor())].human) {
+                continue;
+            }
+            if (!game.redeemable().empty()) {
+                original.play("redeem " + std::to_string(game.redeemable().front()));
+                ++redeemed;
+            } else if (!game.sellable().empty()) {
+                original.play("sell " + std::to_string(game.sellable().front()));
+                ++sales;
+            } else if (!game.mortgageable().empty()) {
+                original.play("mortgage " + std::to_string(game.mortgageable().front()));
+                ++mortgages;
+            }
+        }
+        if (original.game().phase() == Phase::Over) {
+            continue;
+        }
+        Session copy{Logger{}};
+        copy.load(*fromText(toText(original.save())));
+        CHECK(withoutVersion(copy.json()) == withoutVersion(original.json()));
+    }
+    CHECK(mortgages > 10);
+    CHECK(redeemed > 10);
+    CHECK(sales > 10);
+}
+
 TEST_CASE("Damaged and changed saved games are refused") {
     Session session{Logger{}};
     session.start(settingsFor(Mode::Standard, 3), 3);
@@ -101,10 +138,12 @@ TEST_CASE("Damaged and changed saved games are refused") {
         REQUIRE(at != std::string::npos);
         return copy.replace(at, from.size(), to);
     };
-    CHECK_FALSE(fromText(changed("florin-trust-save 1", "florin-trust-save 2")));
+    CHECK_FALSE(fromText(changed("florin-trust-save 2", "florin-trust-save 3")));
     CHECK_FALSE(fromText(changed("board standard", "board round")));
     CHECK_FALSE(fromText(changed("moves ", "moves 9")));
     CHECK_FALSE(fromText("not a saved game"));
+    CHECK_FALSE(fromText(changed("players 5", "players 99")));
+    CHECK_FALSE(fromText(changed("name Ada B", "name CPU 1")));
 
     // Complete files with other contents: the rules or the fingerprint refuse them.
     const auto refused = [&](const std::string& from, const std::string& to) {
@@ -114,7 +153,6 @@ TEST_CASE("Damaged and changed saved games are refused") {
     };
     refused("code 3", "code 4");
     refused("players 5", "players 4");
-    refused("players 5", "players 99");
     refused("rounds 50", "rounds 0");
     refused("level hard", "level easy");
     refused("\ncpu\n", "\nbuild 39\n");
@@ -145,7 +183,7 @@ TEST_CASE("The folder of saved games") {
     CHECK(entries[0].id == "auto");
     CHECK(entries[1].id == "2");
     CHECK(entries[2].id == "1");
-    CHECK(saves.read("2").settings.name == "Ada B");
+    CHECK(saves.read("2").settings.people == std::vector<std::string>{"Ada B"});
     CHECK_THROWS_AS(saves.read("3"), std::runtime_error);
     CHECK_THROWS_AS(saves.read("4"), std::runtime_error);
     CHECK(saves.writeNew(game) == "4");  // the damaged file is kept
@@ -173,7 +211,9 @@ TEST_CASE("Saving without a usable folder is reported") {
 
 TEST_CASE("Saving, loading and deleting over HTTP") {
     const TemporaryFolder folder("florin-trust-save-web");
-    const auto contains = [](const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; };
+    const auto contains = [](const std::string& text, const std::string& part) {
+        return text.find(part) != std::string::npos;
+    };
     std::string saved;
     const auto run = [&](const auto& action) {
         WebServer server(Logger{}, 5, folder.path);
@@ -181,20 +221,24 @@ TEST_CASE("Saving, loading and deleting over HTTP") {
         REQUIRE(port > 0);
         std::thread thread([&server] { server.run(); });
         httplib::Client client("127.0.0.1", port);
-        action([&client](const std::string& path, const httplib::Params& params) {
-            const auto response = client.Post(path, httplib::Headers{{"X-Florin-Trust", "1"}}, params);
-            return response ? std::to_string(response->status) + response->body : std::string("no answer");
-        }, [&client](const std::string& path) {
-            const auto response = client.Get(path);
-            return response ? response->body : std::string("no answer");
-        });
+        action(
+            [&client](const std::string& path, const httplib::Params& params) {
+                const auto response = client.Post(path, httplib::Headers{{"X-Florin-Trust", "1"}}, params);
+                return response ? std::to_string(response->status) + response->body : std::string("no answer");
+            },
+            [&client](const std::string& path) {
+                const auto response = client.Get(path);
+                return response ? response->body : std::string("no answer");
+            });
         server.stop();
         thread.join();
     };
     run([&](const auto& post, const auto& get) {
         CHECK(get("/api/saves") == "[]");
         CHECK(post("/api/save", {}).substr(0, 3) == "400");  // no game yet
-        const std::string game = post("/api/new", {{"mode", "watch"}, {"players", "3"}, {"rounds", "30"}, {"board", "standard"}, {"level", "easy"}});
+        const std::string game =
+            post("/api/new",
+                 {{"mode", "watch"}, {"players", "3"}, {"rounds", "30"}, {"board", "standard"}, {"level", "easy"}});
         const std::size_t at = game.find("\"version\":") + 10;
         CHECK(post("/api/cpu", {{"version", game.substr(at, game.find(',', at) - at)}}).substr(0, 3) == "200");
         CHECK(contains(get("/api/saves"), "\"id\":\"auto\""));
@@ -223,8 +267,9 @@ TEST_CASE("Moves as text are checked") {
         session.play("cpu");
     }
     const std::string before = session.json();
-    for (const char* move : {"", " ", "roll ", " roll", "roll 1", "Roll", "cpu", "build", "build x", "build 1 2", "bid 10",
-                             "answer yes", "trade 1 1 - 0 0", "trade 1 1,, - 0 0 0", "trade 1 - - x 0 0", "prison dig"}) {
+    for (const char* move :
+         {"", " ", "roll ", " roll", "roll 1", "Roll", "cpu", "build", "build x", "build 1 2", "bid 10", "answer yes",
+          "trade 1 1 - 0 0", "trade 1 1,, - 0 0 0", "trade 1 - - x 0 0", "prison dig"}) {
         CAPTURE(move);
         CHECK_THROWS_AS(session.play(move), std::logic_error);
     }

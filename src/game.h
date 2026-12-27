@@ -33,7 +33,7 @@ struct GameConfig {
     std::vector<PlayerSetup> players;
     int maxRounds = 50;
     int startingCash = 100;
-    int startBonus = 20;  // paid when passing or landing on the start
+    int startBonus = 5;  // paid when passing or landing on the start
     // Quick: build by landing on your own property again. Otherwise the standard
     // rules apply: own the whole group, build evenly, and only before rolling.
     bool buildOnLanding = true;
@@ -43,7 +43,7 @@ struct GameConfig {
     bool trading = false;
     // Also selling buildings, and a bankrupt player's property goes to the creditor.
     bool mortgages = false;
-    bool prison = false;    // also extra rolls for doubles, and cards
+    bool prison = false;  // also extra rolls for doubles, and cards
     int seatBonus = 20;   // extra starting cash for each place later in the turn order
 };
 
@@ -53,7 +53,7 @@ struct Player {
     int cash = 0;
     int position = 0;
     bool bankrupt = false;
-    int prisonTurn = 0;            // 1 to 3 while in prison, otherwise 0
+    int prisonTurn = 0;              // 1 to 3 while in prison, otherwise 0
     std::vector<int> prisonCards{};  // the deck of each card kept to leave the prison
 };
 
@@ -116,8 +116,8 @@ enum class EventType {
     LeftByCard,
     CardDrawn,
     CardMoved,
-    Received,  // from the bank, or from `other`
-    Paid,      // to `other`
+    Received,   // from the bank, or from `other`
+    Paid,       // to `other`
     MustRaise,  // sell or mortgage to pay `amount`
     Mortgaged,
     Redeemed,
@@ -190,6 +190,8 @@ public:
     const std::vector<Event>& events() const { return events_; }
     // Filled when the game is over; several players can share the win.
     const std::vector<int>& winners() const { return winners_; }
+    // The score of every player at the start of each round, and at the end.
+    const std::vector<std::vector<int>>& totals() const { return totals_; }
     // Price of the decision being waited for, or 0.
     int decisionPrice() const;
     // Cash plus the price of the properties and buildings still owned.
@@ -224,7 +226,7 @@ private:
     void payRent(const Square& square, CardRent cardRent);
     struct Bill {
         Debt debt;
-        EventType type;
+        EventType type = EventType::Paid;
     };
     enum class Then { FinishTurn, MoveByDice };
     void owe(std::vector<Bill> bills, Then then = Then::FinishTurn);
@@ -257,7 +259,8 @@ private:
     double rivalry() const;
     int activePlayers() const;
     void finishGame(EventType reason);
-    void add(Event event) { events_.push_back(event); }
+    void recordTotals();
+    void add(Event event) { events_.push_back(std::move(event)); }
 
     GameConfig config_;
     Board board_;
@@ -280,6 +283,7 @@ private:
     std::array<std::vector<int>, 2> decks_;       // cards not drawn yet
     std::vector<int> winners_;
     std::vector<Event> events_;
+    std::vector<std::vector<int>> totals_;
 };
 
 }  // namespace florin

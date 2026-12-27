@@ -57,12 +57,14 @@
       </fieldset>
       <fieldset>
         <legend>Game</legend>
-        <label class="choice"><input type="radio" name="mode" value="play" checked> <span><b>Play</b> against the computer</span></label>
+        <label class="choice"><input type="radio" name="mode" value="play" checked> <span><b>Play</b> with friends, computers or both</span></label>
         <label class="choice"><input type="radio" name="mode" value="watch"> <span><b>Watch</b> the computer play</span></label>
       </fieldset>
       <div class="fields">
-        <label class="field" id="name-field">Your name
-          <input id="name" name="name" type="text" maxlength="16" placeholder="You" autocomplete="off">
+        <label class="field" id="people-field">People on this computer
+          <select id="people">
+            <option selected>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option>
+          </select>
         </label>
         <label class="field">Players in total
           <select id="player-count" name="players">
@@ -81,6 +83,7 @@
           <input id="code" name="code" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" title="Numbers only">
         </label>
       </div>
+      <div id="names" class="fields"></div>
       <p class="hint">A game code repeats the same board and dice.<span id="current-code"></span></p>
       <p id="menu-error" class="error" role="alert"></p>
       <div class="buttons">
@@ -101,6 +104,12 @@
       <button id="save-game" type="button" class="primary">Save this game</button>
       <button id="close-saves" type="button">Close</button>
     </div>
+  </dialog>
+
+  <dialog id="stats" aria-labelledby="stats-title">
+    <h2 id="stats-title">Game statistics</h2>
+    <div id="stats-body"></div>
+    <div class="buttons"><button id="close-stats" type="button" class="primary">Close</button></div>
   </dialog>
 
   <dialog id="trade" aria-labelledby="trade-title">
@@ -136,7 +145,7 @@
     <ul>
       <li>Everyone starts with 100 florins, plus 20 for each place later in the turn order.</li>
       <li>Roll two dice and move that many squares.</li>
-      <li>Passing or landing on the start pays 20 florins.</li>
+      <li>Passing or landing on the start pays 5 florins.</li>
       <li>Land on a free property to buy it. Land on it again to build a house, then a hotel.</li>
       <li>Land on another player's property and you pay rent. Houses and hotels raise it.</li>
       <li>If you cannot pay the rent, you are bankrupt and your properties become free.</li>
@@ -148,9 +157,9 @@
         <tr><th>Price</th><td>6</td><td>10</td><td>20</td></tr>
         <tr><th>House</th><td>3</td><td>5</td><td>10</td></tr>
         <tr><th>Hotel</th><td>3</td><td>5</td><td>10</td></tr>
-        <tr><th>Rent, empty</th><td>3</td><td>5</td><td>10</td></tr>
-        <tr><th>Rent, house</th><td>9</td><td>15</td><td>30</td></tr>
-        <tr><th>Rent, hotel</th><td>18</td><td>30</td><td>60</td></tr>
+        <tr><th>Rent, empty</th><td>6</td><td>10</td><td>20</td></tr>
+        <tr><th>Rent, house</th><td>18</td><td>30</td><td>60</td></tr>
+        <tr><th>Rent, hotel</th><td>36</td><td>60</td><td>120</td></tr>
       </tbody>
     </table>
     </details>

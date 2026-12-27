@@ -1,9 +1,11 @@
 #include "moves.h"
 
-#include <algorithm>
 #include <charconv>
+#include <cstddef>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 #include <vector>
 
 namespace florin {

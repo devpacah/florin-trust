@@ -11,6 +11,7 @@ let selected = null;
 let timer = 0;
 let seen = -1;  // id of the last event already shown
 let news = [];  // cards and trade answers since the last move
+let lastPerson = null;  // the person whose buttons were shown last
 let changes = [];  // how much money each player gained or lost in the last move
 
 function el(tag, className, text) {
@@ -31,6 +32,7 @@ function button(text, onClick, primary) {
 const florins = (n) => `${n} florin${n === 1 ? "" : "s"}`;
 // The player who must act: in auctions and trades it can be someone else's turn.
 const isHumanTurn = () => state.players[state.actor].human;
+const severalPeople = () => state.players.filter((player) => player.human).length > 1;
 
 // Square 0 is the bottom right corner; play runs left, up, right and down.
 function gridPosition(index) {
@@ -194,9 +196,18 @@ function renderBoard() {
   spotlight(topic());
 }
 
+// One letter for each person, or two if they start with the same one.
+function personLabels() {
+  const names = state.players.filter((player) => player.human).map((player) => [...player.name]);
+  const styles = [() => "", (name) => name.slice(1).pop() || "", (name) => name[1] || ""];
+  const labels = styles.map((second) => names.map((name) => name[0].toUpperCase() + second(name)));
+  return labels.find((all) => new Set(all).size === all.length) || labels[1];
+}
+
 function token(id) {
   const player = state.players[id];
-  return el("span", `token p${id}`, player.human ? [...player.name][0].toUpperCase() : player.name.slice(-1));
+  // People come before the computers.
+  return el("span", `token p${id}`, player.human ? personLabels()[id] : player.name.slice(-1));
 }
 
 function rentName(square, level) {
@@ -220,8 +231,11 @@ function renderCard() {
   square.rents.forEach((rent, level) => rows.push([rentName(square, level), rent]));
   rows.push(["Owner", square.owner === null ? "Free" : state.players[square.owner].name]);
   if (square.mortgaged) rows.push(["Mortgaged, pay off for", square.redemption]);
-  const human = state.players.findIndex((player) => player.human);
-  if (square.group >= 0 && human >= 0) rows.push(["Yours in this group", groupText(square.group, human)]);
+  const viewer = isHumanTurn() ? state.actor : severalPeople() ? -1 : state.players.findIndex((player) => player.human);
+  if (square.group >= 0 && viewer >= 0) {
+    const whose = severalPeople() ? state.players[viewer].name : "You";
+    rows.push([`${whose} in this group`, groupText(square.group, viewer)]);
+  }
   const list = el("dl");
   for (const [name, value] of rows) list.append(el("dt", "", name), el("dd", "", value));
   card.replaceChildren(el("h3", "", `${square.name}, ${TYPE_NAMES[square.type]}`), list);
@@ -299,7 +313,7 @@ function renderTurn() {
     const best = `a total of ${florins(state.players[state.winners[0]].score)}`;
     message = names.length > 1 ? `${names.join(" and ")} share the win with ${best} each.`
       : names[0] === "You" ? `You win with ${best}.` : `${names[0]} wins with ${best}.`;
-    actions.push(button("New game", openMenu, true));
+    actions.push(button("New game", openMenu, true), button("Statistics", openStats));
   } else if (isHumanTurn()) {
     if (state.phase === "roll") {
       if (player.prisonTurn) {
@@ -333,11 +347,16 @@ function renderTurn() {
       actions.push(button("No, thanks", () => move("/api/decide", { choice: "no" })));
     }
   }
+  const asked = state.phase !== "over" && isHumanTurn();
+  if (asked && severalPeople()) message = `${me.name}: ${message}`;
   byId("message").textContent = [...news.filter((text) => text !== message), message].join(" ");
   byId("actions").replaceChildren(...actions);
   const first = byId("actions").querySelector("button, input");
-  // Nothing preselected for a trade or a debt: Enter must not decide it by accident.
-  if (first && !["trade", "pay"].includes(state.phase) && !document.querySelector("dialog[open]")) first.focus({ preventScroll: true });
+  // Nothing preselected for a trade, a debt or the next person: Enter must not
+  // decide it by accident.
+  const samePerson = !asked || !severalPeople() || lastPerson === state.actor;
+  if (asked) lastPerson = state.actor;
+  if (first && samePerson && !["trade", "pay"].includes(state.phase) && !document.querySelector("dialog[open]")) first.focus({ preventScroll: true });
 }
 
 function bidForm(minimum, cash) {
@@ -475,6 +494,7 @@ function showGame(next) {
   state = next;
   selected = null;
   changes = [];
+  lastPerson = null;
   seen = state.events.length ? state.events[state.events.length - 1].id : -1;
   setPaused(false);
   for (const id of ["menu", "saves"]) if (byId(id).open) byId(id).close();
@@ -553,7 +573,7 @@ byId("new-game").addEventListener("submit", async (event) => {
   busy = true;
   const data = new FormData(event.target);
   try {
-    const next = await request("/api/new", Object.fromEntries(data));
+    const next = await request("/api/new", data);
     busy = false;
     showGame(next);
   } catch (error) {
@@ -563,12 +583,172 @@ byId("new-game").addEventListener("submit", async (event) => {
 });
 
 byId("new-game").addEventListener("change", (event) => {
-  if (event.target.name === "mode") byId("name-field").hidden = event.target.value === "watch";
+  const people = byId("people");
+  const players = byId("player-count");
+  if (event.target === people && Number(players.value) < Number(people.value)) players.value = Math.max(2, people.value);
+  if (event.target === players && Number(players.value) < Number(people.value)) people.value = players.value;
+  renderNames();
   // Standard games need more time to end by themselves.
   if (event.target.name === "board" && ["50", "100"].includes(byId("rounds").value)) {
     byId("rounds").value = event.target.value === "quick" ? 50 : 100;
   }
 });
+
+// One field for each person. What was typed stays.
+function renderNames() {
+  const playing = new FormData(byId("new-game")).get("mode") === "play";
+  const count = playing ? Number(byId("people").value) : 0;
+  byId("people-field").hidden = !playing;
+  const names = byId("names");
+  while (names.children.length > count) names.lastChild.remove();
+  while (names.children.length < count) {
+    const field = el("label", "field");
+    const input = el("input");
+    Object.assign(input, { name: `name${names.children.length + 1}`, type: "text", maxLength: 16, autocomplete: "off" });
+    field.append(el("span"), input);
+    names.append(field);
+  }
+  [...names.children].forEach((field, index) => {
+    field.firstChild.textContent = count === 1 ? "Your name" : `Name of player ${index + 1}`;
+    field.lastChild.placeholder = count === 1 ? "You" : `Player ${index + 1}`;
+  });
+}
+renderNames();
+
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag, attributes, text) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// A round number that divides the height of the chart into two to five parts.
+function niceStep(highest) {
+  const power = 10 ** Math.floor(Math.log10(highest / 2));
+  return [1, 2, 2.5, 5, 10].map((factor) => factor * power).find((step) => highest / step <= 5);
+}
+
+// Everybody's total, round by round. A bankrupt player's line ends at zero.
+function totalsChart(totals, width) {
+  const height = 300;
+  const box = { left: 52, right: width - 16, top: 12, bottom: height - 40 };
+  const rounds = totals.length - 1;
+  const highest = Math.max(...totals.flat(), 1);
+  const x = (round) => box.left + (box.right - box.left) * round / rounds;
+  const y = (total) => box.bottom - (box.bottom - box.top) * total / highest;
+  const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", tabindex: 0,
+    "aria-label": "Total of each player after every round. The table below has the same numbers." });
+  const step = niceStep(highest);
+  for (let total = 0; total <= highest; total += step) {
+    chart.append(svg("line", { class: "grid", x1: box.left, x2: box.right, y1: y(total), y2: y(total) }));
+    chart.append(svg("text", { x: box.left - 8, y: y(total) + 4, "text-anchor": "end" }, total.toLocaleString()));
+  }
+  const every = Math.max(1, Math.ceil(rounds / (width < 500 ? 5 : 10)));
+  for (let round = 0; round <= rounds; round += every) {
+    chart.append(svg("text", { x: x(round), y: box.bottom + 18, "text-anchor": "middle" }, round));
+  }
+  chart.append(svg("text", { x: (box.left + box.right) / 2, y: height - 4, "text-anchor": "middle" }, "Rounds played"));
+  const cross = svg("line", { class: "cross", y1: box.top, y2: box.bottom, visibility: "hidden" });
+  chart.append(cross);
+  for (const id of state.order) {
+    const zero = totals.findIndex((row) => row[id] === 0);
+    const last = state.players[id].bankrupt && zero >= 0 ? zero : rounds;
+    const points = totals.slice(0, last + 1).map((row, round) => `${x(round).toFixed(1)},${y(row[id]).toFixed(1)}`);
+    chart.append(svg("polyline", { class: `line p${id}`, points: points.join(" ") }));
+    chart.append(svg("circle", { class: `end p${id}`, cx: x(last), cy: y(totals[last][id]), r: 5 }));
+  }
+
+  const frame = el("div", "chart");
+  const tooltip = el("div", "tooltip");
+  tooltip.hidden = true;
+  frame.append(chart, tooltip);
+  let shown = rounds;
+  const show = (round) => {
+    shown = Math.min(rounds, Math.max(0, round));
+    cross.setAttribute("x1", x(shown));
+    cross.setAttribute("x2", x(shown));
+    cross.setAttribute("visibility", "visible");
+    const ranking = [...state.order].sort((a, b) => totals[shown][b] - totals[shown][a]);
+    tooltip.replaceChildren(el("b", "", shown === 0 ? "Start" : `After round ${shown}`), ...ranking.map((id) => {
+      const line = el("div", `p${id}`);
+      line.append(el("i"), el("b", "", totals[shown][id].toLocaleString()), el("span", "", state.players[id].name));
+      return line;
+    }));
+    tooltip.hidden = false;
+    const left = x(shown) / width * frame.clientWidth;
+    const fitsRight = left + 12 + tooltip.offsetWidth < frame.clientWidth;
+    tooltip.style.left = `${Math.max(0, fitsRight ? left + 12 : left - 12 - tooltip.offsetWidth)}px`;
+  };
+  const hide = () => {
+    tooltip.hidden = true;
+    cross.setAttribute("visibility", "hidden");
+  };
+  chart.addEventListener("pointermove", (event) => {
+    const area = chart.getBoundingClientRect();
+    const at = (event.clientX - area.left) / area.width * width;
+    show(Math.round((at - box.left) / (box.right - box.left) * rounds));
+  });
+  chart.addEventListener("pointerleave", hide);
+  chart.addEventListener("focus", () => show(shown));
+  chart.addEventListener("blur", hide);
+  chart.addEventListener("keydown", (event) => {
+    const change = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!change) return;
+    event.preventDefault();
+    show(shown + change);
+  });
+  return frame;
+}
+
+function table(headings, rows) {
+  const node = el("table");
+  const head = el("tr");
+  head.append(...headings.map((text) => el("th", "", text)));
+  const lines = rows.map((row) => {
+    const line = el("tr");
+    line.append(...row.map((value) => el("td", "", value)));
+    return line;
+  });
+  node.append(el("thead"), el("tbody"));
+  node.firstChild.append(head);
+  node.lastChild.append(...lines);
+  const frame = el("div", "scroll");
+  frame.append(node);
+  return frame;
+}
+
+function openStats() {
+  const { players, totals, mostVisited, visits, bestEarner, earned, highestRent } = state.statistics;
+  const standard = state.mode === "standard";
+  byId("stats").showModal();  // first, so that the chart knows its width
+  const legend = el("div", "legend");
+  legend.append(...state.order.map((id) => {
+    const item = el("span");
+    item.append(token(id), state.players[id].name);
+    return item;
+  }));
+  const facts = el("ul", "facts");
+  if (highestRent.amount > 0) {
+    facts.append(el("li", "", `Highest rent: ${florins(highestRent.amount)}, from ${state.players[highestRent.player].name} to ${state.players[highestRent.other].name} on ${state.squares[highestRent.square].name}.`));
+    facts.append(el("li", "", `Best earner: ${state.squares[bestEarner].name}, with ${florins(earned)} of rent.`));
+  }
+  if (mostVisited >= 0) facts.append(el("li", "", `Most visited: ${state.squares[mostVisited].name}, ${visits} times.`));
+  const ranking = [...state.order].sort((a, b) => state.players[b].score - state.players[a].score || players[b].bankruptIn - players[a].bankruptIn);
+  const extra = standard ? ["Trades", "Prison"] : [];
+  const overview = table(["Player", "Total", "Rent received", "Rent paid", "Bought", "Built", ...extra], ranking.map((id) => {
+    const own = players[id];
+    const total = own.bankruptIn ? `Bankrupt in round ${own.bankruptIn}` : state.players[id].score.toLocaleString();
+    return [state.players[id].name, total, own.rentReceived.toLocaleString(), own.rentPaid.toLocaleString(), own.properties, own.buildings,
+      ...(standard ? [own.trades, own.arrests] : [])];
+  }));
+  const details = el("details");
+  details.append(el("summary", "", "Totals of every round"), table(["Rounds played", ...state.order.map((id) => state.players[id].name)],
+    totals.map((row, round) => [round, ...state.order.map((id) => row[id].toLocaleString())])));
+  byId("stats-body").replaceChildren(overview, facts, el("h3", "", "Total: cash, properties and buildings, in florins"),
+    legend, totalsChart(totals, byId("stats-body").clientWidth), details);
+}
+byId("close-stats").addEventListener("click", () => byId("stats").close());
 
 function setPaused(value) {
   paused = value;

@@ -35,9 +35,9 @@ TEST_CASE("Prices match the original game, with the new rents") {
         CHECK(square.buildPrice == building);
         CHECK(square.rents == rents);
     };
-    check(SquareType::Economy, 6, 3, {3, 9, 18});
-    check(SquareType::Standard, 10, 5, {5, 15, 30});
-    check(SquareType::Luxury, 20, 10, {10, 30, 60});
+    check(SquareType::Economy, 6, 3, {6, 18, 36});
+    check(SquareType::Standard, 10, 5, {10, 30, 60});
+    check(SquareType::Luxury, 20, 10, {20, 60, 120});
     CHECK_FALSE(makeSquare(SquareType::Start, "X").isProperty());
     CHECK_FALSE(makeSquare(SquareType::Rest, "X").isProperty());
 }
@@ -109,19 +109,19 @@ TEST_CASE("The start bonus is paid exactly when it is announced") {
     SUBCASE("landing on the start") {
         const Game game = play(1, 3);
         CHECK(game.players()[0].position == 0);
-        CHECK(game.players()[0].cash == 120);
+        CHECK(game.players()[0].cash == 105);
         CHECK(countEvents(game, EventType::StartBonus) == 1);
     }
     SUBCASE("passing the start") {
         const Game game = play(3, 3);
         CHECK(game.players()[0].position == 2);
-        CHECK(game.players()[0].cash == 120);
+        CHECK(game.players()[0].cash == 105);
         CHECK(countEvents(game, EventType::StartBonus) == 1);
     }
     SUBCASE("leaving the start pays nothing more") {
         Game game = play(1, 3);
         game.roll();  // B
-        CHECK(game.players()[0].cash == 120);
+        CHECK(game.players()[0].cash == 105);
         CHECK(countEvents(game, EventType::StartBonus) == 1);
     }
 }
@@ -191,21 +191,21 @@ TEST_CASE("Rent goes to the owner") {
     const auto rentFor = [](int level) {
         Board board = luxuryBoard();
         own(board, 3, 1, level);
-        Game game = makeGame(2, board, {1, 2});
+        Game game = makeGame(2, board, {1, 2}, 200);
         game.roll();
-        CHECK(game.players()[0].cash + game.players()[1].cash == 200);
-        return game.players()[1].cash - 100;
+        CHECK(game.players()[0].cash + game.players()[1].cash == 400);
+        return game.players()[1].cash - 200;
     };
-    CHECK(rentFor(0) == 10);
-    CHECK(rentFor(1) == 30);
-    CHECK(rentFor(2) == 60);
+    CHECK(rentFor(0) == 20);
+    CHECK(rentFor(1) == 60);
+    CHECK(rentFor(2) == 120);
 }
 
 // BUG-05: a player with no money left is still playing.
 TEST_CASE("Paying the last florin is not a bankruptcy") {
     Board board = luxuryBoard();
     own(board, 3, 1, 2);
-    Game game = makeGame(2, board, {1, 2}, 60);
+    Game game = makeGame(2, board, {1, 2}, 120);
     game.roll();
     CHECK(game.players()[0].cash == 0);
     CHECK_FALSE(game.players()[0].bankrupt);
@@ -218,11 +218,11 @@ TEST_CASE("Bankruptcy pays what is left and frees the properties") {
     Board board = luxuryBoard();
     own(board, 3, 1, 2);
     own(board, 10, 0, 1);
-    Game game = makeGame(3, board, {1, 2}, 59);
+    Game game = makeGame(3, board, {1, 2}, 119);
     game.roll();
     CHECK(game.players()[0].bankrupt);
     CHECK(game.players()[0].cash == 0);
-    CHECK(game.players()[1].cash == 118);
+    CHECK(game.players()[1].cash == 238);
     CHECK_FALSE(game.board()[10].owner);
     CHECK(game.board()[10].level == 0);
     CHECK(countEvents(game, EventType::Moved) == 1);
@@ -230,7 +230,7 @@ TEST_CASE("Bankruptcy pays what is left and frees the properties") {
     const auto event = std::find_if(game.events().begin(), game.events().end(),
                                     [](const Event& e) { return e.type == EventType::Bankrupt; });
     REQUIRE(event != game.events().end());
-    CHECK(describe(game, *event) == "A owed 60 florins to B on S3, had only 59 and went bankrupt.");
+    CHECK(describe(game, *event) == "A owed 120 florins to B on S3, had only 119 and went bankrupt.");
 }
 
 // BUG-04: the player after a bankrupt player lost a turn.
@@ -246,7 +246,7 @@ TEST_CASE("Nobody is skipped after a bankruptcy") {
             rolls.push_back(player == loser ? 2 : 4);
         }
         rolls.insert(rolls.end(), {3, 4, 3, 4, 3, 4});
-        Game game = makeGame(4, board, rolls, 59);
+        Game game = makeGame(4, board, rolls, 119);
 
         std::vector<int> played;
         for (int i = 0; i < 7; ++i) {
@@ -270,7 +270,7 @@ TEST_CASE("The last player standing wins, announced once") {
         CAPTURE(rounds);
         Board board = luxuryBoard();
         own(board, 10, 0, 2);
-        Game last = makeGame(2, board, {3, 4, 3, 4, 3, 4, 1, 2}, 59, rounds);
+        Game last = makeGame(2, board, {3, 4, 3, 4, 3, 4, 1, 2}, 119, rounds);
         for (int i = 0; i < 4; ++i) {
             last.roll();
         }
@@ -307,9 +307,9 @@ TEST_CASE("The round limit gives the win to the richest, and allows ties") {
 // BAL-01: property counts, so buying is not a loss.
 TEST_CASE("The final total is cash plus everything paid for property") {
     Board board = luxuryBoard();
-    own(board, 3, 0, 0);    // 20
-    own(board, 4, 0, 1);   // 30
-    own(board, 5, 0, 2);   // 40
+    own(board, 3, 0, 0);  // 20
+    own(board, 4, 0, 1);  // 30
+    own(board, 5, 0, 2);  // 40
     Game game = makeGame(2, board, {3, 4, 3, 4, 3, 4, 3, 4}, 100, 2);
     CHECK(game.score(0) == 190);
     CHECK(game.score(1) == 100);
@@ -323,8 +323,7 @@ TEST_CASE("The final total is cash plus everything paid for property") {
 TEST_CASE("Later players start with more cash") {
     GameConfig config;
     config.players = {{"A", true}, {"B", true}, {"C", true}};
-    const Game game(config, luxuryBoard(),
-                    std::make_unique<ScriptedRandom>(std::vector<int>{1, 1, 6, 6, 3, 3}));
+    const Game game(config, luxuryBoard(), std::make_unique<ScriptedRandom>(std::vector<int>{1, 1, 6, 6, 3, 3}));
     REQUIRE(game.turnOrder() == std::vector<int>{1, 2, 0});
     CHECK(game.players()[1].cash == 100);
     CHECK(game.players()[2].cash == 120);
@@ -339,8 +338,7 @@ TEST_CASE("A computer player keeps its reserve") {
         config.players = {{"A", false}, {"B", false}};
         config.startingCash = cash;
         config.seatBonus = 0;
-        Game game(config, luxuryBoard(),
-                  std::make_unique<ScriptedRandom>(std::vector<int>{6, 6, 1, 1, 1, 2}));
+        Game game(config, luxuryBoard(), std::make_unique<ScriptedRandom>(std::vector<int>{6, 6, 1, 1, 1, 2}));
         game.playCpuTurn();
         CHECK(game.board()[3].owner.has_value() == (cash == 50));
     }

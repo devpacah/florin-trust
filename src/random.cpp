@@ -1,5 +1,7 @@
 #include "random.h"
 
+#include <cstdint>
+
 namespace florin {
 
 int SeededRandom::between(int low, int high) {

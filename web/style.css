@@ -9,12 +9,13 @@
   --economy: #8a9a5b;
   --standard: #3f7f9d;
   --luxury: #9b4a6c;
-  --p0: #c2401f;
-  --p1: #1f5fa8;
-  --p2: #7a5a00;
-  --p3: #6b3fa0;
-  --p4: #46545a;
-  --p5: #00756f;
+  /* Every pair can be told apart, also by colour-blind players. */
+  --p0: #dd1e78;
+  --p1: #1280a5;
+  --p2: #727018;
+  --p3: #3d3cb5;
+  --p4: #823643;
+  --p5: #954fec;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -193,6 +194,24 @@ legend { padding: 0; margin-bottom: .35rem; color: var(--muted); }
 .players .gain, .players .loss { font-weight: 600; }
 .players .gain { color: #1c6b3c; }
 .players .loss { color: #a3260b; }
+#stats { width: min(52rem, calc(100vw - 2rem)); }
+#stats h3 { margin: 1.25rem 0 .5rem; font-size: 1rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .875rem; }
+.legend > span { display: inline-flex; align-items: center; gap: .4rem; }
+.chart { position: relative; overflow: hidden; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart text { font: 12px system-ui, "Segoe UI", Roboto, sans-serif; fill: var(--muted); }
+.chart .grid { stroke: #dcdfd6; }
+.chart .line { fill: none; stroke: var(--owner); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .end { fill: var(--owner); stroke: var(--paper); stroke-width: 2; }
+.chart .cross { stroke: var(--muted); }
+.tooltip { position: absolute; top: .25rem; padding: .5rem .7rem; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / .15); font-size: .8125rem; pointer-events: none; display: grid; gap: .15rem; }
+.tooltip div { display: flex; align-items: center; gap: .4rem; }
+.tooltip i { width: .9rem; height: 3px; border-radius: 2px; background: var(--owner); }
+.facts { padding-left: 1.2rem; margin: .5rem 0 0; }
+.scroll { overflow-x: auto; max-height: 18rem; }
+td:first-child { text-align: left; }
+#names { margin-top: .75rem; }
 .save-list { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: .5rem; max-height: 22rem; overflow-y: auto; }
 .save-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; }
 .save-list li > div { flex: 1 1 12rem; }

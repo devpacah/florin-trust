@@ -1,5 +1,7 @@
 #include "logger.h"
 
+#include <string>
+
 #include "event_text.h"
 
 namespace florin {

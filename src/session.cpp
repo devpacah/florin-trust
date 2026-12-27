@@ -1,7 +1,12 @@
 #include "session.h"
 
+#include <cstdint>
 #include <ctime>
+#include <memory>
+#include <optional>
+#include <set>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "event_text.h"
@@ -13,10 +18,10 @@ namespace florin {
 namespace {
 
 // Removes spaces at both ends and checks the length in characters, not bytes.
-std::string checkedName(const std::string& text) {
+std::string checkedName(const std::string& text, const std::string& ifEmpty) {
     const std::size_t first = text.find_first_not_of(' ');
     if (first == std::string::npos) {
-        return "You";
+        return ifEmpty;
     }
     const std::string name = text.substr(first, text.find_last_not_of(' ') - first + 1);
     std::size_t length = 0;
@@ -55,9 +60,7 @@ std::uint64_t fingerprint(const Game& game) {
 
 std::string name(Mode mode) { return mode == Mode::Quick ? "quick" : "standard"; }
 
-std::string name(Level level) {
-    return level == Level::Easy ? "easy" : level == Level::Normal ? "normal" : "hard";
-}
+std::string name(Level level) { return level == Level::Easy ? "easy" : level == Level::Normal ? "normal" : "hard"; }
 
 std::optional<Mode> modeNamed(const std::string& text) {
     for (const Mode mode : {Mode::Quick, Mode::Standard}) {
@@ -108,11 +111,22 @@ GameConfig makeConfig(const GameSettings& settings) {
         config.prison = true;
         config.mortgages = true;
     }
-    if (settings.withHuman) {
-        config.players.push_back({checkedName(settings.name), true});
+    const std::size_t people = settings.people.size();
+    if (people > static_cast<std::size_t>(settings.players)) {
+        throw std::invalid_argument("There are more people than players.");
+    }
+    for (std::size_t i = 0; i < people; ++i) {
+        const std::string number = std::to_string(i + 1);
+        config.players.push_back({checkedName(settings.people[i], people == 1 ? "You" : "Player " + number), true});
     }
     for (int i = 1; static_cast<int>(config.players.size()) < settings.players; ++i) {
         config.players.push_back({"CPU " + std::to_string(i), false, cpuStyle(settings.mode, settings.level)});
+    }
+    std::set<std::string> names;
+    for (const PlayerSetup& player : config.players) {
+        if (!names.insert(player.name).second) {
+            throw std::invalid_argument("Two players have the same name: " + player.name + ".");
+        }
     }
     return config;
 }
@@ -128,7 +142,9 @@ void Session::begin(std::unique_ptr<Game> game, const GameSettings& settings, st
     logger_.write(*game_);
 }
 
-void Session::start(const GameSettings& settings, std::uint32_t seed) { begin(newGame(settings, seed), settings, seed); }
+void Session::start(const GameSettings& settings, std::uint32_t seed) {
+    begin(newGame(settings, seed), settings, seed);
+}
 
 void Session::play(const std::string& move) {
     if (!game_) {

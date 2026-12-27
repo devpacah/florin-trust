@@ -24,7 +24,8 @@ int cardIndex(int deck, CardAction action, int value = 0) {
 }
 
 // A rolls 3 + 4 to Fortune and draws this card. `more` are the numbers after it.
-Game drawFortune(int card, Board board = makeStandardBoard(), int money = 1500, std::vector<int> more = {}, int players = 2) {
+Game drawFortune(int card, Board board = makeStandardBoard(), int money = 1500, std::vector<int> more = {},
+                 int players = 2) {
     std::vector<int> rolls{3, 4, card};
     rolls.insert(rolls.end(), more.begin(), more.end());
     Game game = makeFullGame(players, std::move(board), rolls, money);
@@ -128,21 +129,18 @@ TEST_CASE("Trades move properties and money") {
         CHECK_THROWS_AS(game.answer(true), std::logic_error);
     }
     SUBCASE("impossible trades") {
-        const std::vector<Trade> impossible{
-            {1, 0, {3}, {}, 0},       // not B's turn
-            {0, 0, {1}, {}, 0},       // with oneself
-            {0, 3, {1}, {}, 0},       // no such player
-            {0, -1, {1}, {}, 0},
-            {0, 1, {}, {}, 50},       // only money
-            {0, 1, {3}, {}, 0},       // not A's
-            {0, 1, {}, {1}, 0},       // not B's
-            {0, 1, {}, {6}, 0},       // free
-            {0, 1, {0}, {}, 0},       // not a property
-            {0, 1, {40}, {}, 0},      // not on the board
-            {0, 1, {-1}, {}, 0},
-            {0, 1, {1, 1}, {}, 0},    // twice
-            {0, 1, {1}, {}, 1501},    // too much money
-            {0, 1, {1}, {}, -1501}};
+        const std::vector<Trade> impossible{{1, 0, {3}, {}, 0},                            // not B's turn
+                                            {0, 0, {1}, {}, 0},                            // with oneself
+                                            {0, 3, {1}, {}, 0},                            // no such player
+                                            {0, -1, {1}, {}, 0},   {0, 1, {}, {}, 50},     // only money
+                                            {0, 1, {3}, {}, 0},                            // not A's
+                                            {0, 1, {}, {1}, 0},                            // not B's
+                                            {0, 1, {}, {6}, 0},                            // free
+                                            {0, 1, {0}, {}, 0},                            // not a property
+                                            {0, 1, {40}, {}, 0},                           // not on the board
+                                            {0, 1, {-1}, {}, 0},   {0, 1, {1, 1}, {}, 0},  // twice
+                                            {0, 1, {1}, {}, 1501},                         // too much money
+                                            {0, 1, {1}, {}, -1501}};
         for (const Trade& trade : impossible) {
             CHECK_THROWS_AS(game.propose(trade), std::logic_error);
         }
@@ -436,7 +434,7 @@ TEST_CASE("Random moves never break the game") {
         GameConfig config = makeConfig([count] {
             GameSettings settings;
             settings.mode = Mode::Standard;
-            settings.withHuman = false;
+            settings.people.clear();
             settings.players = count;
             return settings;
         }());
@@ -477,7 +475,7 @@ TEST_CASE("Random moves never break the game") {
                     case 6: {
                         const int to = pick.between(-1, count);
                         const int cards = pick.between(0, 5) == 0 ? 1 : 0;
-                        const Trade trade{game.currentPlayer(), to, squares(game.currentPlayer()), squares(to),
+                        const Trade trade{game.currentPlayer(),    to,    squares(game.currentPlayer()), squares(to),
                                           pick.between(-300, 300), cards, pick.between(-1, 0) * cards};
                         game.propose(trade);
                         break;
@@ -518,7 +516,8 @@ TEST_CASE("Random moves never break the game") {
     CHECK(arrests > 100);
     CHECK(finished > 50);
     CHECK(raised > 20);
-    MESSAGE("raised ", raised, ", trades ", trades, ", auctions ", auctions, ", arrests ", arrests, ", finished ", finished);
+    MESSAGE("raised ", raised, ", trades ", trades, ", auctions ", auctions, ", arrests ", arrests, ", finished ",
+            finished);
 }
 
 TEST_SUITE_END();

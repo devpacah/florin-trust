@@ -2,7 +2,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
+#include <vector>
 
 #include "game.h"
 
@@ -99,7 +101,8 @@ void Game::raiseMoney() {
         for (int index : sellable()) {
             const std::vector<int>& rents = board_[static_cast<std::size_t>(index)].rents;
             const auto level = static_cast<std::size_t>(board_[static_cast<std::size_t>(index)].level);
-            consider(index, true, rents[level] - rents[level - 1], board_[static_cast<std::size_t>(index)].buildPrice / 2);
+            consider(index, true, rents[level] - rents[level - 1],
+                     board_[static_cast<std::size_t>(index)].buildPrice / 2);
         }
         if (sell) {
             sellBuilding(best);
@@ -137,8 +140,9 @@ void Game::cpuBuild() {
         double bestGain = -1;
         for (int index : buildable()) {
             const Square& square = board_[static_cast<std::size_t>(index)];
-            const double gain = static_cast<double>(square.rents[static_cast<std::size_t>(square.level) + 1] - rent(index)) /
-                                square.buildPrice;
+            const double gain =
+                static_cast<double>(square.rents[static_cast<std::size_t>(square.level) + 1] - rent(index)) /
+                square.buildPrice;
             if (gain > bestGain) {
                 best = index;
                 bestGain = gain;
@@ -157,9 +161,8 @@ void Game::cpuLeavePrison() {
     if (player.prisonTurn == 0) {
         return;
     }
-    const bool propertyLeft = std::any_of(board_.begin(), board_.end(), [](const Square& square) {
-        return square.isProperty() && !square.owner;
-    });
+    const bool propertyLeft = std::any_of(board_.begin(), board_.end(),
+                                          [](const Square& square) { return square.isProperty() && !square.owner; });
     if (!propertyLeft) {
         return;
     }
@@ -254,8 +257,7 @@ bool Game::cpuPropose() {
             continue;
         }
         const bool asked = std::any_of(refused_.begin(), refused_.end(), [&](const auto& entry) {
-            return entry.first.from == id && entry.first.to == to &&
-                   round_ - entry.second < roundsBeforeAskingAgain;
+            return entry.first.from == id && entry.first.to == to && round_ - entry.second < roundsBeforeAskingAgain;
         });
         if (asked) {
             continue;

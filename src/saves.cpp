@@ -2,19 +2,27 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace florin {
 namespace {
 
 namespace fs = std::filesystem;
 
-constexpr const char* header = "florin-trust-save 1";
-constexpr std::uintmax_t largestFile = 8 * 1024 * 1024;
+constexpr const char* header = "florin-trust-save 2";
+constexpr const char* firstHeader = "florin-trust-save 1";  // version 0.5: one person at most
+constexpr std::uintmax_t largestFile = 8'000'000;
 
 template <typename Number>
 std::optional<Number> number(const std::string& text) {
@@ -45,9 +53,13 @@ std::string environment(const char* name) {
 std::string toText(const SavedGame& game) {
     std::ostringstream out;
     out << header << "\nsaved " << game.savedAt << "\nround " << game.round << "\nboard " << name(game.settings.mode)
-        << "\nhuman " << (game.settings.withHuman ? 1 : 0) << "\nname " << game.settings.name << "\nplayers "
-        << game.settings.players << "\nrounds " << game.settings.rounds << "\nlevel " << name(game.settings.level)
-        << "\ncode " << game.seed << "\nfingerprint " << game.fingerprint << "\nmoves " << game.moves.size() << '\n';
+        << "\npeople " << game.settings.people.size();
+    for (const std::string& person : game.settings.people) {
+        out << "\nname " << person;
+    }
+    out << "\nplayers " << game.settings.players << "\nrounds " << game.settings.rounds << "\nlevel "
+        << name(game.settings.level) << "\ncode " << game.seed << "\nfingerprint " << game.fingerprint << "\nmoves "
+        << game.moves.size() << '\n';
     for (const std::string& move : game.moves) {
         out << move << '\n';
     }
@@ -58,9 +70,10 @@ std::string toText(const SavedGame& game) {
 std::optional<SavedGame> fromText(const std::string& text) {
     std::istringstream in(text);
     std::string line;
-    if (!std::getline(in, line) || line != header) {
+    if (!std::getline(in, line) || (line != header && line != firstHeader)) {
         return std::nullopt;
     }
+    const bool first = line == firstHeader;
     // Every line is "key value", always in the same order.
     bool complete = true;
     const auto value = [&](const std::string& key) {
@@ -73,20 +86,28 @@ std::optional<SavedGame> fromText(const std::string& text) {
     const auto savedAt = number<long long>(value("saved"));
     const auto round = number<int>(value("round"));
     const auto mode = modeNamed(value("board"));
-    const auto human = number<int>(value("human"));
-    const std::string playerName = value("name");
+    const auto peopleCount = number<int>(value(first ? "human" : "people"));
+    if (!peopleCount || *peopleCount < 0 || *peopleCount > GameSettings::maxPlayers) {
+        return std::nullopt;
+    }
+    std::vector<std::string> people;
+    for (int i = 0; i < *peopleCount; ++i) {
+        people.push_back(value("name"));
+    }
+    if (first && *peopleCount == 0) {
+        value("name");  // was always written
+    }
     const auto players = number<int>(value("players"));
     const auto rounds = number<int>(value("rounds"));
     const auto level = levelNamed(value("level"));
     const auto seed = number<std::uint32_t>(value("code"));
     const auto fingerprint = number<std::uint64_t>(value("fingerprint"));
     const auto count = number<std::size_t>(value("moves"));
-    if (!complete || !savedAt || !round || !mode || !human || !players || !rounds || !level || !seed ||
-        !fingerprint || !count) {
+    if (!complete || !savedAt || !round || !mode || !players || !rounds || !level || !seed || !fingerprint || !count) {
         return std::nullopt;
     }
     SavedGame game;
-    game.settings = {*mode, *human == 1, playerName, *players, *rounds, *level};
+    game.settings = {*mode, people, *players, *rounds, *level};
     game.seed = *seed;
     game.fingerprint = *fingerprint;
     game.savedAt = *savedAt;
@@ -94,7 +115,15 @@ std::optional<SavedGame> fromText(const std::string& text) {
     while (std::getline(in, line) && line != "end") {
         game.moves.push_back(line);
     }
-    return line == "end" && game.moves.size() == *count ? std::optional<SavedGame>(game) : std::nullopt;
+    if (line != "end" || game.moves.size() != *count) {
+        return std::nullopt;
+    }
+    try {
+        makeConfig(game.settings);
+    } catch (const std::invalid_argument&) {
+        return std::nullopt;  // for example 99 players
+    }
+    return game;
 }
 
 fs::path SaveFolder::defaultPath() {

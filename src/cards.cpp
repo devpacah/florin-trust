@@ -1,5 +1,7 @@
 #include "cards.h"
 
+#include <vector>
+
 namespace florin {
 
 const std::vector<Card>& cards(int deck) {
@@ -17,7 +19,8 @@ const std::vector<Card>& cards(int deck) {
         {"The captain of the guard owes you a favour. Keep this card to leave the prison.", CardAction::PrisonCard},
         {"You took a wrong turn. Go back three squares.", CardAction::MoveBack, 3},
         {"Your account books do not add up. Go to prison.", CardAction::Arrest},
-        {"A storm damages your roofs. Pay 25 florins for each house and 100 for each hotel.", CardAction::Repairs, 25, 100},
+        {"A storm damages your roofs. Pay 25 florins for each house and 100 for each hotel.", CardAction::Repairs, 25,
+         100},
         {"Your cart blocked the bridge. Pay 15 florins.", CardAction::Pay, 15},
         {"You host a banquet. Pay every other player 50 florins.", CardAction::PayEach, 50}};
     static const std::vector<Card> council{
@@ -36,7 +39,8 @@ const std::vector<Card>& cards(int deck) {
         {"The hospital needs money. Pay 100 florins.", CardAction::Pay, 100},
         {"The physician sends a bill. Pay 50 florins.", CardAction::Pay, 50},
         {"Your apprentice needs new tools. Pay 50 florins.", CardAction::Pay, 50},
-        {"The streets are repaved. Pay 40 florins for each house and 115 for each hotel.", CardAction::Repairs, 40, 115}};
+        {"The streets are repaved. Pay 40 florins for each house and 115 for each hotel.", CardAction::Repairs, 40,
+         115}};
     return deck == fortuneDeck ? fortune : council;
 }
 

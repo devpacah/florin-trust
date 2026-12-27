@@ -1,8 +1,12 @@
 #include "game.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace florin {
 
@@ -31,6 +35,7 @@ Game::Game(GameConfig config, Board board, std::unique_ptr<Random> random)
         add({EventType::SeatBonus, order_[seat], -1, bonus});
     }
     add({EventType::RoundStarted, -1, -1, round_});
+    recordTotals();
 }
 
 Dice Game::rollDice() {
@@ -50,13 +55,12 @@ std::vector<int> Game::rollForOrder(const std::vector<int>& group) {
         event.dice = dice;
         add(event);
     }
-    std::stable_sort(rolls.begin(), rolls.end(),
-                     [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::stable_sort(rolls.begin(), rolls.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
 
     std::vector<int> result;
     for (auto first = rolls.begin(); first != rolls.end();) {
-        const auto last = std::find_if(first, rolls.end(),
-                                       [first](const auto& roll) { return roll.first != first->first; });
+        const auto last =
+            std::find_if(first, rolls.end(), [first](const auto& roll) { return roll.first != first->first; });
         std::vector<int> tied;
         for (auto it = first; it != last; ++it) {
             tied.push_back(it->second);
@@ -71,13 +75,9 @@ std::vector<int> Game::rollForOrder(const std::vector<int>& group) {
     return result;
 }
 
-Square& Game::currentSquare() {
-    return board_[static_cast<std::size_t>(at(currentPlayer()).position)];
-}
+Square& Game::currentSquare() { return board_[static_cast<std::size_t>(at(currentPlayer()).position)]; }
 
-const Square& Game::currentSquare() const {
-    return board_[static_cast<std::size_t>(at(currentPlayer()).position)];
-}
+const Square& Game::currentSquare() const { return board_[static_cast<std::size_t>(at(currentPlayer()).position)]; }
 
 int Game::actor() const {
     if (phase_ == Phase::AwaitBid) {
@@ -389,9 +389,9 @@ void Game::pass() {
 void Game::continueAuction() {
     std::vector<int>& bidders = auction_.bidders;
     // Players who cannot raise the bid drop out.
-    bidders.erase(std::remove_if(bidders.begin(), bidders.end(), [this](int id) {
-        return id != auction_.leader && at(id).cash < minimumBid();
-    }), bidders.end());
+    bidders.erase(std::remove_if(bidders.begin(), bidders.end(),
+                                 [this](int id) { return id != auction_.leader && at(id).cash < minimumBid(); }),
+                  bidders.end());
 
     if (bidders.empty()) {
         add({EventType::AuctionUnsold, -1, auction_.square});
@@ -419,8 +419,8 @@ void Game::nextAuction() {
 bool Game::tradable(int index) const {
     const Square& square = board_.at(static_cast<std::size_t>(index));
     return square.owner && std::all_of(board_.begin(), board_.end(), [&square](const Square& other) {
-        return other.group != square.group || other.level == 0;
-    });
+               return other.group != square.group || other.level == 0;
+           });
 }
 
 void Game::propose(const Trade& trade) {
@@ -478,7 +478,7 @@ void Game::answer(bool accept) {
                 at(from).prisonCards.pop_back();
             }
         };
-        // Taken cards go on top, so give first from the bottom of what was there.
+        // The given cards go below the others, so that they are not taken straight back.
         moveCards(trade_.from, trade_.to, trade_.giveCards);
         std::rotate(at(trade_.to).prisonCards.begin(), at(trade_.to).prisonCards.end() - trade_.giveCards,
                     at(trade_.to).prisonCards.end());
@@ -500,8 +500,8 @@ int Game::groupCount(int player, int group) const {
 
 bool Game::ownsGroup(int player, int group) const {
     return group >= 0 && std::all_of(board_.begin(), board_.end(), [&](const Square& square) {
-        return square.group != group || square.owner == player;
-    });
+               return square.group != group || square.owner == player;
+           });
 }
 
 int Game::rent(int index) const {
@@ -838,12 +838,21 @@ void Game::finishTurn() {
             turn_ = 0;
             ++round_;
             add({EventType::RoundStarted, -1, -1, round_});
+            recordTotals();
         }
     } while (at(currentPlayer()).bankrupt);
 }
 
+void Game::recordTotals() {
+    std::vector<int>& now = totals_.emplace_back();
+    for (std::size_t id = 0; id < players_.size(); ++id) {
+        now.push_back(score(static_cast<int>(id)));
+    }
+}
+
 void Game::finishGame(EventType reason) {
     phase_ = Phase::Over;
+    recordTotals();
     add({reason});
 
     int best = -1;

@@ -1,6 +1,6 @@
 # Florin Trust
 
-A property trading game for one player against one to five computer players, on a small Quick board or a 40-square Standard board. The rules are written in C++17, and the board opens in your web browser. Nothing leaves your computer.
+A property trading game for 2 to 6 players: people sharing one computer, computer players, or both. Play on a small Quick board or a 40-square Standard board. The rules are written in C++17, and the board opens in your web browser. Nothing leaves your computer.
 
 ## Build and run
 
@@ -18,7 +18,7 @@ Then start `build/florin-trust` (with Visual Studio: `build\Release\florin-trust
 - 28 squares: the start, 3 rest corners and 24 properties in random order.
 - The highest dice roll goes first; ties roll again.
 - Everyone starts with 100 florins, plus 20 for each place later in the turn order. This makes up for the first players claiming squares early.
-- Passing or landing on the start pays 20 florins.
+- Passing or landing on the start pays 5 florins.
 - Land on a free property to buy it. Land on it again to build a house, and again for a hotel.
 - Landing on another player's property costs rent. Houses and hotels raise it.
 - A player who cannot pay gives up their remaining cash and goes bankrupt. Their properties become free.
@@ -26,9 +26,9 @@ Then start `build/florin-trust` (with Visual Studio: `build\Release\florin-trust
 
 | Property | Count | Price | House | Hotel | Rent, empty | Rent, house | Rent, hotel |
 |---|---|---|---|---|---|---|---|
-| Economy | 8 | 6 | 3 | 3 | 3 | 9 | 18 |
-| Standard | 10 | 10 | 5 | 5 | 5 | 15 | 30 |
-| Luxury | 6 | 20 | 10 | 10 | 10 | 30 | 60 |
+| Economy | 8 | 6 | 3 | 3 | 6 | 18 | 36 |
+| Standard | 10 | 10 | 5 | 5 | 10 | 30 | 60 |
+| Luxury | 6 | 20 | 10 | 10 | 20 | 60 | 120 |
 
 ## Rules of the Standard game
 
@@ -64,7 +64,14 @@ The reserve is 30 florins on the Quick board and 100 on the Standard board. All 
 
 ## Settings
 
-The menu lets you choose the board, your name, 2 to 6 players, the computer level, 2 to 1000 rounds and an optional game code. The same code with the same settings and choices repeats the same game. The code of the current game is shown in the menu and in the log.
+The menu lets you choose the board, how many people play and their names, 2 to 6 players in total, the computer level, 2 to 1000 rounds and an optional game code. The same code with the same settings and choices repeats the same game. The code of the current game is shown in the menu and in the log.
+
+## Playing
+
+- When several people play, the message in the middle of the board says whose turn it is. Pass the mouse.
+- The squares of an auction, an offer or a debt are ringed, and the rest of the board fades.
+- Select a square to see its rents and what you can do with it. Point at a player or a line of the history to see the squares it is about.
+- **Statistics**, at the end of a game, shows everybody's total round by round, the rents, and the best squares.
 
 ## Saved games
 
@@ -93,7 +100,7 @@ Games are saved in your folder for program data: `~/.local/share/florin-trust` o
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour checks. `.github/workflows/build.yml` builds and tests on Linux, Windows and macOS. Start it by hand from the Actions tab on GitHub.
+With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour checks. The code is formatted with `clang-format`, using `.clang-format`. `.github/workflows/build.yml` builds and tests on Linux, Windows and macOS. Start it by hand from the Actions tab on GitHub.
 
 ## How the code is organised
 
@@ -104,6 +111,7 @@ With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour ch
 | `src/moves` | Moves written as text, used by the page and by saved games |
 | `src/event_text` | One English sentence for each game event |
 | `src/session`, `src/saves` | The current game, and the folder of saved games |
+| `src/statistics` | What happened in a finished game |
 | `src/logger`, `src/json` | The log file, and the data for the page |
 | `src/web_server`, `src/main` | Local web server and program options |
 | `web/` | The page. It is compiled into the program |
@@ -111,14 +119,17 @@ With GCC or Clang, `-DFLORIN_SANITIZE=ON` adds memory and undefined-behaviour ch
 
 ## Known limitations
 
-- On the Quick board the first player still has a small advantage: about 30% of wins with four Hard players, instead of 25%.
-- Most Quick games are decided by the round limit. Standard games usually end by themselves after 40 to 65 rounds, so the menu suggests 100 rounds.
+- The round limit decides about one in five Quick games with four Hard players. Most end by themselves after about 40 of the 50 rounds. Standard games usually take 40 to 65 rounds, so the menu suggests 100.
 - When mortgaged property changes hands, the new owner pays no interest until paying it off.
 - While you raise money for a debt, you cannot trade.
 - One game runs at a time.
 
+## Licence
+
+Florin Trust is free software under the [GNU General Public License](LICENSE), version 3 or any later version. You may use, change and share it. If you pass on a changed version, it must stay under the same licence, with its source code. It comes without any warranty.
+
 ## Credits
 
-Made by devpacah, as a rewrite of an earlier university project.
+Copyright (C) 2026 devpacah. A rewrite of an earlier university project.
 
-Third-party code, both under the MIT licence: [cpp-httplib](https://github.com/yhirose/cpp-httplib) 0.73.0 and, for tests only, [doctest](https://github.com/doctest/doctest) 2.5.3.
+Third-party code, both under the MIT licence, which can be combined with the GPL: [cpp-httplib](https://github.com/yhirose/cpp-httplib) 0.73.0 and, for tests only, [doctest](https://github.com/doctest/doctest) 2.5.3.

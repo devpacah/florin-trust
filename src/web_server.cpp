@@ -3,11 +3,18 @@
 #include <httplib.h>
 
 #include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 #include <utility>
 
 #include "json.h"
@@ -39,6 +46,17 @@ void sendJson(httplib::Response& response, int status, const std::string& body) 
 
 void sendError(httplib::Response& response, int status, const std::string& message) {
     sendJson(response, status, "{\"error\":" + jsonString(message) + "}");
+}
+
+// Who plays, for the list of saved games.
+std::string people(const GameSettings& settings) {
+    std::string result;
+    for (const PlayerSetup& player : makeConfig(settings).players) {
+        if (player.human) {
+            result += (result.empty() ? "" : ", ") + player.name;
+        }
+    }
+    return result.empty() ? "Computers only" : result;
 }
 
 }  // namespace
@@ -80,7 +98,8 @@ void WebServer::Impl::addRoutes() {
             return httplib::Server::HandlerResponse::Handled;
         }
         response.set_header("Cache-Control", "no-store");
-        response.set_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'");
+        response.set_header("Content-Security-Policy",
+                            "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'");
         response.set_header("X-Content-Type-Options", "nosniff");
         return httplib::Server::HandlerResponse::Unhandled;
     });
@@ -98,9 +117,8 @@ void WebServer::Impl::addRoutes() {
         const std::lock_guard<std::mutex> lock(mutex);
         sendJson(response, 200, session.json());
     });
-    server.Post("/api/new", [this](const httplib::Request& request, httplib::Response& response) {
-        startGame(request, response);
-    });
+    server.Post("/api/new",
+                [this](const httplib::Request& request, httplib::Response& response) { startGame(request, response); });
     server.Post("/api/quit", [this](const httplib::Request&, httplib::Response& response) {
         sendJson(response, 200, "{\"phase\":\"closed\"}");
         server.stop();
@@ -114,7 +132,8 @@ void WebServer::Impl::addRoutes() {
     fixed("/api/raise", "raise");
     fixed("/api/cpu", "cpu");
     const auto withValue = [this](const std::string& path, const std::string& move, const std::string& key) {
-        addMove(path, [move, key](const httplib::Request& request) { return move + " " + request.get_param_value(key); });
+        addMove(path,
+                [move, key](const httplib::Request& request) { return move + " " + request.get_param_value(key); });
     };
     withValue("/api/decide", "decide", "choice");
     withValue("/api/answer", "answer", "choice");
@@ -136,7 +155,8 @@ void WebServer::Impl::addRoutes() {
 
 void WebServer::Impl::addSaveRoutes() {
     // Runs an action on the saved games and answers with its result.
-    const auto route = [this](const std::string& path, const std::function<std::string(const httplib::Request&)>& action) {
+    const auto route = [this](const std::string& path,
+                              const std::function<std::string(const httplib::Request&)>& action) {
         server.Post(path, [this, action](const httplib::Request& request, httplib::Response& response) {
             const std::lock_guard<std::mutex> lock(mutex);
             try {
@@ -169,8 +189,8 @@ std::string WebServer::Impl::savesJson() const {
     std::string out = "[";
     for (const SaveFolder::Entry& entry : saves.list()) {
         const GameSettings& settings = entry.game.settings;
-        out += (out.size() > 1 ? "," : "") + std::string("{\"id\":") + jsonString(entry.id) + ",\"name\":" +
-               jsonString(settings.withHuman ? settings.name : "Computers only") + ",\"board\":" + jsonString(name(settings.mode)) +
+        out += (out.size() > 1 ? "," : "") + std::string("{\"id\":") + jsonString(entry.id) +
+               ",\"name\":" + jsonString(people(settings)) + ",\"board\":" + jsonString(name(settings.mode)) +
                ",\"players\":" + std::to_string(settings.players) + ",\"level\":" + jsonString(name(settings.level)) +
                ",\"round\":" + std::to_string(entry.game.round) + ",\"rounds\":" + std::to_string(settings.rounds) +
                ",\"savedAt\":" + std::to_string(entry.game.savedAt) + "}";
@@ -249,8 +269,14 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
     try {
         GameSettings settings;
         settings.mode = *modeNamed(board);
-        settings.withHuman = mode == "play";
-        settings.name = request.get_param_value("name");
+        settings.people.clear();
+        if (mode == "play") {
+            // name1, name2 ... because the server library drops repeated equal values.
+            settings.people.push_back(request.get_param_value("name1"));
+            for (int i = 2; request.has_param("name" + std::to_string(i)); ++i) {
+                settings.people.push_back(request.get_param_value("name" + std::to_string(i)));
+            }
+        }
         settings.players = *players;
         settings.rounds = *rounds;
         settings.level = *levelNamed(level);

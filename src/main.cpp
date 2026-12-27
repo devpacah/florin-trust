@@ -10,6 +10,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -86,11 +87,11 @@ Options parse(int argc, char* argv[]) {
         } else if (option == "--simulate") {
             options.simulate = numberFor(option, value(), 1, 1000000);
         } else if (option == "--rounds") {
-            options.rounds = numberFor(option, value(), florin::GameConfig::minRounds,
-                                       florin::GameConfig::maxRoundsAllowed);
+            options.rounds =
+                numberFor(option, value(), florin::GameConfig::minRounds, florin::GameConfig::maxRoundsAllowed);
         } else if (option == "--players") {
-            options.players = numberFor(option, value(), florin::GameSettings::minPlayers,
-                                        florin::GameSettings::maxPlayers);
+            options.players =
+                numberFor(option, value(), florin::GameSettings::minPlayers, florin::GameSettings::maxPlayers);
         } else if (option == "--standard") {
             options.mode = florin::Mode::Standard;
         } else if (option == "--level") {
@@ -110,7 +111,7 @@ void simulate(const Options& options) {
     const std::uint32_t firstSeed = options.seed ? *options.seed : std::random_device{}();
     florin::GameSettings settings;
     settings.mode = options.mode;
-    settings.withHuman = false;
+    settings.people.clear();
     settings.players = options.players;
     settings.rounds = options.rounds;
     settings.level = options.level;

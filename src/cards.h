@@ -13,10 +13,10 @@ enum class CardAction {
     NextGate,     // pay double rent if it is owned
     NextUtility,  // pay ten times the dice if it is owned
     Arrest,
-    PrisonCard,  // keep it to leave the prison
-    PayEach,     // value to every other player
-    CollectEach, // value from every other player, or all they have
-    Repairs      // value per house, hotelValue per hotel
+    PrisonCard,   // keep it to leave the prison
+    PayEach,      // value to every other player
+    CollectEach,  // value from every other player, or all they have
+    Repairs       // value per house, hotelValue per hotel
 };
 
 struct Card {

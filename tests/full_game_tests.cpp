@@ -25,14 +25,14 @@ Game finish(const GameConfig& config, Mode mode, std::uint32_t seed) {
 GameConfig cpuConfig(Mode mode, Level level, int players = 4, int rounds = 50) {
     GameSettings settings;
     settings.mode = mode;
-    settings.withHuman = false;
+    settings.people.clear();
     settings.players = players;
     settings.rounds = rounds;
     settings.level = level;
     return makeConfig(settings);
 }
 
-Game playGame(std::uint32_t seed, int rounds, int cash, int startBonus = 20, int players = 4) {
+Game playGame(std::uint32_t seed, int rounds, int cash, int startBonus = 5, int players = 4) {
     GameConfig config = cpuConfig(Mode::Quick, Level::Hard, players, rounds);
     config.startingCash = cash;
     config.startBonus = startBonus;
@@ -85,7 +85,9 @@ void checkGame(const Game& game, int cash) {
                     sameRoll = -1;
                     break;
                 }
-                sameRoll = event.type == EventType::StayedInPrison || event.type == EventType::LeftByDouble ? event.player : -1;
+                sameRoll = event.type == EventType::StayedInPrison || event.type == EventType::LeftByDouble
+                               ? event.player
+                               : -1;
                 if (rollsAgain == event.player) {
                     rollsAgain = -1;
                     break;
@@ -165,8 +167,8 @@ void checkStandardGames(Level level) {
             REQUIRE(game.hotelsLeft() >= 0);
             for (const Square& square : game.board()) {
                 for (const Square& other : game.board()) {
-                    const bool uneven = square.group >= 0 && square.group == other.group &&
-                                        square.level > other.level + 1;
+                    const bool uneven =
+                        square.group >= 0 && square.group == other.group && square.level > other.level + 1;
                     REQUIRE_FALSE(uneven);
                 }
                 hotels += square.hasHotel() ? 1 : 0;
@@ -263,8 +265,16 @@ TEST_CASE("Buying pays off and bankruptcy is a real risk") {
     for (std::uint32_t seed = 0; seed < 1000; ++seed) {
         withBankruptcy += countEvents(playGame(seed, 50, 100), EventType::Bankrupt) > 0 ? 1 : 0;
     }
-    CHECK(withBankruptcy > 300);
-    CHECK(withBankruptcy < 650);
+    CHECK(withBankruptcy > 950);
+}
+
+TEST_CASE("Most Quick games end before the round limit") {
+    int lastStanding = 0;
+    for (std::uint32_t seed = 0; seed < 1000; ++seed) {
+        lastStanding += countEvents(playGame(seed, 50, 100), EventType::LastStanding);
+    }
+    CHECK(lastStanding > 700);
+    CHECK(lastStanding < 920);  // but not so fast that the first rounds decide everything
 }
 
 TEST_CASE("Each computer level beats the one below on the Quick board") { checkLevels(Mode::Quick); }

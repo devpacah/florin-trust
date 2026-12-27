@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstddef>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace florin {
 
@@ -22,9 +24,9 @@ Square makeSquare(SquareType type, std::string name) {
         square.rents = std::move(rents);
     };
     switch (type) {
-        case SquareType::Economy: setPrices(6, 3, {3, 9, 18}); break;
-        case SquareType::Standard: setPrices(10, 5, {5, 15, 30}); break;
-        case SquareType::Luxury: setPrices(20, 10, {10, 30, 60}); break;
+        case SquareType::Economy: setPrices(6, 3, {6, 18, 36}); break;
+        case SquareType::Standard: setPrices(10, 5, {10, 30, 60}); break;
+        case SquareType::Luxury: setPrices(20, 10, {20, 60, 120}); break;
         case SquareType::Gate:
             setPrices(200, 0, {25, 50, 100, 200});
             square.group = 8;
@@ -46,9 +48,9 @@ Square makeSquare(SquareType type, std::string name) {
 }
 
 Board makeQuickBoard(Random& random) {
-    static const std::array<const char*, 28> names{
-        "H8", "H7", "H6", "H5", "H4", "H3", "H2", "H1", "G1", "F1", "E1", "D1", "C1", "B1",
-        "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "B8", "C8", "D8", "E8", "F8", "G8"};
+    static const std::array<const char*, 28> names{"H8", "H7", "H6", "H5", "H4", "H3", "H2", "H1", "G1", "F1",
+                                                   "E1", "D1", "C1", "B1", "A1", "A2", "A3", "A4", "A5", "A6",
+                                                   "A7", "A8", "B8", "C8", "D8", "E8", "F8", "G8"};
 
     std::vector<SquareType> types;
     types.insert(types.end(), 8, SquareType::Economy);

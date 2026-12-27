@@ -1,10 +1,14 @@
 #include "json.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <numeric>
+#include <string>
 #include <vector>
 
 #include "event_text.h"
+#include "statistics.h"
 
 namespace florin {
 namespace {
@@ -87,8 +91,8 @@ std::string playerJson(const Game& game, int id) {
     return "{\"name\":" + jsonString(player.name) + ",\"human\":" + text(player.human) +
            ",\"cash\":" + number(player.cash) + ",\"score\":" + number(game.score(id)) +
            ",\"prisonTurn\":" + number(player.prisonTurn) +
-           ",\"prisonCards\":" + number(static_cast<int>(player.prisonCards.size())) + ",\"position\":" + number(player.position) +
-           ",\"bankrupt\":" + text(player.bankrupt) + "}";
+           ",\"prisonCards\":" + number(static_cast<int>(player.prisonCards.size())) +
+           ",\"position\":" + number(player.position) + ",\"bankrupt\":" + text(player.bankrupt) + "}";
 }
 
 std::string squareJson(const Game& game, int index) {
@@ -98,9 +102,10 @@ std::string squareJson(const Game& game, int index) {
            ",\"price\":" + number(square.price) + ",\"buildPrice\":" + number(square.buildPrice) +
            ",\"rents\":" + array(square.rents, number) + ",\"rent\":" + number(game.rent(index)) +
            ",\"owner\":" + (square.owner ? number(*square.owner) : std::string("null")) +
-           ",\"level\":" + number(square.level) + ",\"hotel\":" + text(square.hasHotel()) + ",\"tradable\":" + text(game.tradable(index)) +
-           ",\"mortgaged\":" + text(square.mortgaged) + ",\"mortgage\":" + number(square.mortgage()) +
-           ",\"redemption\":" + number(square.redemption()) + ",\"sale\":" + number(game.salePrice(index)) + "}";
+           ",\"level\":" + number(square.level) + ",\"hotel\":" + text(square.hasHotel()) +
+           ",\"tradable\":" + text(game.tradable(index)) + ",\"mortgaged\":" + text(square.mortgaged) +
+           ",\"mortgage\":" + number(square.mortgage()) + ",\"redemption\":" + number(square.redemption()) +
+           ",\"sale\":" + number(game.salePrice(index)) + "}";
 }
 
 std::string auctionJson(const Game& game) {
@@ -117,9 +122,10 @@ std::string tradeJson(const Game& game) {
         return "null";
     }
     const Trade& trade = game.trade();
-    return "{\"from\":" + number(trade.from) + ",\"to\":" + number(trade.to) + ",\"give\":" + array(trade.give, number) +
-           ",\"take\":" + array(trade.take, number) + ",\"cash\":" + number(trade.cash) +
-           ",\"giveCards\":" + number(trade.giveCards) + ",\"takeCards\":" + number(trade.takeCards) + "}";
+    return "{\"from\":" + number(trade.from) + ",\"to\":" + number(trade.to) +
+           ",\"give\":" + array(trade.give, number) + ",\"take\":" + array(trade.take, number) +
+           ",\"cash\":" + number(trade.cash) + ",\"giveCards\":" + number(trade.giveCards) +
+           ",\"takeCards\":" + number(trade.takeCards) + "}";
 }
 
 std::string debtJson(const Game& game) {
@@ -137,6 +143,23 @@ std::string eventSquares(const Event& event) {
         squares.push_back(event.square);
     }
     return array(squares, number);
+}
+
+std::string statisticsJson(const Game& game) {
+    const Statistics all = statistics(game);
+    const auto player = [](const PlayerStatistics& p) {
+        return "{\"rentReceived\":" + number(p.rentReceived) + ",\"rentPaid\":" + number(p.rentPaid) +
+               ",\"properties\":" + number(p.properties) + ",\"buildings\":" + number(p.buildings) +
+               ",\"trades\":" + number(p.trades) + ",\"arrests\":" + number(p.arrests) +
+               ",\"bankruptIn\":" + number(p.bankruptIn) + "}";
+    };
+    const auto row = [](const std::vector<int>& totals) { return array(totals, number); };
+    const Event& rent = all.highestRent;
+    return "{\"players\":" + array(all.players, player) + ",\"totals\":" + array(game.totals(), row) +
+           ",\"mostVisited\":" + number(all.mostVisited) + ",\"visits\":" + number(all.visits) +
+           ",\"bestEarner\":" + number(all.bestEarner) + ",\"earned\":" + number(all.earned) +
+           ",\"highestRent\":{\"amount\":" + number(rent.amount) + ",\"square\":" + number(rent.square) +
+           ",\"player\":" + number(rent.player) + ",\"other\":" + number(rent.other) + "}}";
 }
 
 // 0, 1, 2 ... one for each item.
@@ -170,18 +193,20 @@ std::string gameToJson(const Game& game, long version, std::uint32_t seed, const
     const Dice dice = game.lastDice();
     const auto player = [&game](int id) { return playerJson(game, id); };
     const auto square = [&game](int index) { return squareJson(game, index); };
-    std::string out = "{\"version\":" + std::to_string(version) + ",\"code\":" + std::to_string(seed) + ",\"mode\":" + jsonString(mode) + ",\"phase\":\"" + text(game.phase()) +
-                      "\",\"round\":" + number(game.round()) + ",\"maxRounds\":" + number(game.maxRounds()) +
-                      ",\"current\":" + number(game.currentPlayer()) + ",\"actor\":" + number(game.actor()) +
-                      ",\"canTrade\":" + text(game.canTrade()) + ",\"auction\":" + auctionJson(game) + ",\"trade\":" + tradeJson(game) +
-                      ",\"debt\":" + debtJson(game) + ",\"mortgageable\":" + array(game.mortgageable(), number) +
-                      ",\"sellable\":" + array(game.sellable(), number) +
-                      ",\"redeemable\":" + array(game.redeemable(), number) + ",\"dice\":[" + number(dice.first) + "," +
-                      number(dice.second) + "],\"decisionPrice\":" + number(game.decisionPrice()) +
-                      ",\"order\":" + array(game.turnOrder(), number) +
-                      ",\"winners\":" + array(game.winners(), number) +
-                      ",\"players\":" + array(indexes(game.players().size()), player) +
-                      ",\"squares\":" + array(indexes(game.board().size()), square) + ",\"buildable\":" + array(game.buildable(), number) + ",\"events\":[";
+    std::string out =
+        "{\"version\":" + std::to_string(version) + ",\"code\":" + std::to_string(seed) +
+        ",\"mode\":" + jsonString(mode) + ",\"phase\":\"" + text(game.phase()) +
+        "\",\"round\":" + number(game.round()) + ",\"maxRounds\":" + number(game.maxRounds()) +
+        ",\"current\":" + number(game.currentPlayer()) + ",\"actor\":" + number(game.actor()) +
+        ",\"canTrade\":" + text(game.canTrade()) + ",\"auction\":" + auctionJson(game) +
+        ",\"trade\":" + tradeJson(game) + ",\"debt\":" + debtJson(game) +
+        ",\"mortgageable\":" + array(game.mortgageable(), number) + ",\"sellable\":" + array(game.sellable(), number) +
+        ",\"redeemable\":" + array(game.redeemable(), number) + ",\"dice\":[" + number(dice.first) + "," +
+        number(dice.second) + "],\"decisionPrice\":" + number(game.decisionPrice()) +
+        ",\"order\":" + array(game.turnOrder(), number) + ",\"winners\":" + array(game.winners(), number) +
+        ",\"players\":" + array(indexes(game.players().size()), player) +
+        ",\"squares\":" + array(indexes(game.board().size()), square) +
+        ",\"buildable\":" + array(game.buildable(), number) + ",\"events\":[";
 
     const std::vector<Event>& events = game.events();
     const std::size_t first = events.size() > maxEvents ? events.size() - maxEvents : 0;
@@ -190,9 +215,14 @@ std::string gameToJson(const Game& game, long version, std::uint32_t seed, const
             out += ',';
         }
         out += "{\"id\":" + std::to_string(i) + ",\"player\":" + number(events[i].player) + ",\"kind\":\"" +
-               category(events[i].type) + "\",\"squares\":" + eventSquares(events[i]) + ",\"text\":" + jsonString(describe(game, events[i])) + "}";
+               category(events[i].type) + "\",\"squares\":" + eventSquares(events[i]) +
+               ",\"text\":" + jsonString(describe(game, events[i])) + "}";
     }
-    return out + "]}";
+    out += "]";
+    if (game.phase() == Phase::Over) {
+        out += ",\"statistics\":" + statisticsJson(game);
+    }
+    return out + "}";
 }
 
 }  // namespace florin
