@@ -802,6 +802,7 @@ byId("quit").addEventListener("click", async () => {
   clearTimeout(timer);
   state = { phase: "none" };
   document.body.replaceChildren(el("p", "goodbye", "Florin Trust has stopped. You can close this tab."));
+  window.close();  // some browsers do not allow it, and then the message stays
 });
 
 load();

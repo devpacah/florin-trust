@@ -13,6 +13,9 @@ Unpack the whole folder first. A small text window opens, and then the game
 opens in your browser. Keep the text window open while you play.
 To stop, choose Menu > Quit in the game.
 
+Closed the tab by accident? Open http://127.0.0.1:18450/ or start the program
+again. Your game is still there.
+
 
 THE FIRST TIME, YOUR COMPUTER MAY WARN YOU
 

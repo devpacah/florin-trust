@@ -59,6 +59,21 @@ TEST_CASE("The page and its files are served") {
     }
 }
 
+TEST_CASE("Two programs never share a port") {
+    int port = 0;
+    {
+        Running app;
+        port = app.port;
+        CHECK(WebServer::runningAt(port));
+        WebServer second(Logger{}, 5);
+        CHECK_FALSE(second.bind(port));
+        CHECK(second.bind(0).value_or(port) != port);
+    }
+    CHECK_FALSE(WebServer::runningAt(port));
+    WebServer next(Logger{}, 5);
+    CHECK(next.bind(port) == port);  // free again at once
+}
+
 TEST_CASE("Requests from other sites are refused") {
     Running app;
     httplib::Client client("127.0.0.1", app.port);

@@ -314,9 +314,26 @@ void WebServer::Impl::startGame(const httplib::Request& request, httplib::Respon
 WebServer::WebServer(Logger logger, std::optional<std::uint32_t> seed, std::filesystem::path saves)
     : impl_(std::make_unique<Impl>(std::move(logger), seed, std::move(saves))) {
     impl_->addRoutes();
+    // The library would let a second program share the port, and the browser
+    // would then reach either of the two games.
+    impl_->server.set_socket_options([](socket_t socket) {
+#if defined(_WIN32)
+        httplib::set_socket_opt(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1);
+#else
+        httplib::set_socket_opt(socket, SOL_SOCKET, SO_REUSEADDR, 1);  // no wait after a quick restart
+#endif
+    });
 }
 
 WebServer::~WebServer() = default;
+
+bool WebServer::runningAt(int port) {
+    httplib::Client client(address, port);
+    client.set_connection_timeout(1);
+    client.set_read_timeout(1);
+    const auto page = client.Get("/");
+    return page && page->status == 200 && page->body == indexHtml();
+}
 
 std::optional<int> WebServer::bind(int port) {
     if (port == 0) {
@@ -326,6 +343,7 @@ std::optional<int> WebServer::bind(int port) {
         }
     } else {
         if (!impl_->server.bind_to_port(address, port)) {
+            impl_->server.stop();  // otherwise the library refuses to try another port
             return std::nullopt;
         }
         impl_->port = port;

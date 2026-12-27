@@ -19,6 +19,8 @@ cmake --build build --config Release
 
 Then start `build/florin-trust` (with Visual Studio: `build\Release\florin-trust.exe`). The game opens in your browser. Use **Menu > Quit** or Ctrl+C to stop it.
 
+The address is always `http://127.0.0.1:18450/`, so you can bookmark it. It works while the program is running. Starting the program again opens the game that is already running. Quit also closes the tab if your browser allows it.
+
 ## Rules of the Quick game
 
 - 28 squares: the start, 3 rest corners and 24 properties in random order.
@@ -110,7 +112,7 @@ Games are saved in your folder for program data: `~/.local/share/florin-trust` o
 
 | Option | Effect |
 |---|---|
-| `--port N` | Use a fixed port instead of a free one |
+| `--port N` | Use another port. The usual one is 18450, or a free one if another program uses it |
 | `--no-browser` | Only print the address |
 | `--log FILE` | Log file (default: `florin-trust.log` beside the saved games, replaced at each start) |
 | `--saves FOLDER` | Where games are saved |

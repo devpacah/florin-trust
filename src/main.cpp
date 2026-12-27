@@ -22,7 +22,7 @@
 namespace {
 
 struct Options {
-    int port = 0;
+    std::optional<int> port;
     bool openBrowser = true;
     bool help = false;
     std::filesystem::path savePath = florin::SaveFolder::defaultPath();
@@ -39,7 +39,7 @@ struct Options {
 void printHelp() {
     std::cout << "Florin Trust\n\n"
                  "Starts the game and opens it in your browser.\n\n"
-                 "  --port N        use a fixed port instead of a free one\n"
+                 "  --port N        use another port (default: 18450, or a free one if it is taken)\n"
                  "  --no-browser    only print the address\n"
                  "  --log FILE      log file (default: florin-trust.log in your folder for program data)\n"
                  "  --saves FOLDER  where games are saved (default: your folder for program data)\n"
@@ -173,6 +173,16 @@ int run(int argc, char* argv[]) {
         return 0;
     }
 
+    // Before the log is opened, because it belongs to the game that is running.
+    if (!options.port && florin::WebServer::runningAt(florin::WebServer::usualPort)) {
+        const std::string url = "http://127.0.0.1:" + std::to_string(florin::WebServer::usualPort) + "/";
+        std::cout << "Florin Trust is already running at " << url << "\n" << std::flush;
+        if (options.openBrowser) {
+            openBrowser(url);
+        }
+        return 0;
+    }
+
     std::error_code ignored;  // the logger reports a file it cannot write
     const std::filesystem::path logFolder = std::filesystem::path(options.logPath).parent_path();
     if (logFolder == florin::SaveFolder::defaultPath() && !logFolder.empty()) {
@@ -183,7 +193,10 @@ int run(int argc, char* argv[]) {
         std::cerr << "Warning: cannot write the log file " << options.logPath << ". The game will not be logged.\n";
     }
     florin::WebServer server(std::move(logger), options.seed, options.savePath);
-    const std::optional<int> port = server.bind(options.port);
+    std::optional<int> port = server.bind(options.port.value_or(florin::WebServer::usualPort));
+    if (!port && !options.port) {
+        port = server.bind(0);
+    }
     if (!port) {
         std::cerr << "The port is not available. Try another one with --port.\n";
         return 1;

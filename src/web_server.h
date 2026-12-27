@@ -20,6 +20,11 @@ public:
     WebServer(const WebServer&) = delete;
     WebServer& operator=(const WebServer&) = delete;
 
+    // Used unless another one is chosen, so that the address is always the same.
+    static constexpr int usualPort = 18450;
+    // Whether this game already answers at a port, started by another program.
+    static bool runningAt(int port);
+
     // Port 0 picks a free one. Returns the port, or nothing if it is taken.
     std::optional<int> bind(int port);
     // Runs until stop() is called or the page asks to quit.
