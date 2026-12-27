@@ -1,0 +1,176 @@
+#include "web_server.h"
+
+#include <httplib.h>
+
+#include <charconv>
+#include <functional>
+#include <mutex>
+#include <random>
+#include <stdexcept>
+#include <utility>
+
+#include "json.h"
+#include "session.h"
+#include "web_files.h"
+
+namespace florin {
+namespace {
+
+constexpr const char* address = "127.0.0.1";
+
+// The whole text must be a number: "3abc" and "2.9" are refused.
+template <typename Number>
+std::optional<Number> parseNumber(const std::string& text) {
+    Number value{};
+    const char* end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, value);
+    if (result.ec != std::errc() || result.ptr != end) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+void sendJson(httplib::Response& response, int status, const std::string& body) {
+    response.status = status;
+    response.set_content(body, "application/json");
+}
+
+void sendError(httplib::Response& response, int status, const std::string& message) {
+    sendJson(response, status, "{\"error\":" + jsonString(message) + "}");
+}
+
+}  // namespace
+
+struct WebServer::Impl {
+    Impl(Logger logger, std::optional<std::uint32_t> fixedSeed) : session(std::move(logger)), seed(fixedSeed) {}
+
+    void addRoutes();
+    void addMove(const std::string& path, std::function<void(const httplib::Request&, Game&)> move);
+    void startGame(const httplib::Request& request, httplib::Response& response);
+
+    httplib::Server server;
+    std::mutex mutex;
+    Session session;
+    std::optional<std::uint32_t> seed;
+    int port = 0;
+};
+
+void WebServer::Impl::addRoutes() {
+    // Other web sites must not be able to reach the game through the browser, so
+    // the address must be ours and every change needs a header they cannot send.
+    server.set_pre_routing_handler([this](const httplib::Request& request, httplib::Response& response) {
+        const std::string host = request.get_header_value("Host");
+        const std::string suffix = ":" + std::to_string(port);
+        const bool ours = host == address + suffix || host == "localhost" + suffix;
+        if (!ours || (request.method != "GET" && !request.has_header("X-Florin-Trust"))) {
+            sendError(response, 403, "Request refused.");
+            return httplib::Server::HandlerResponse::Handled;
+        }
+        response.set_header("Cache-Control", "no-store");
+        response.set_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'");
+        response.set_header("X-Content-Type-Options", "nosniff");
+        return httplib::Server::HandlerResponse::Unhandled;
+    });
+
+    const auto page = [this](const std::string& path, std::string (*content)(), const char* type) {
+        server.Get(path, [content, type](const httplib::Request&, httplib::Response& response) {
+            response.set_content(content(), type);
+        });
+    };
+    page("/", indexHtml, "text/html; charset=utf-8");
+    page("/style.css", styleCss, "text/css; charset=utf-8");
+    page("/app.js", appJs, "text/javascript; charset=utf-8");
+
+    server.Get("/api/state", [this](const httplib::Request&, httplib::Response& response) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        sendJson(response, 200, session.json());
+    });
+    server.Post("/api/new", [this](const httplib::Request& request, httplib::Response& response) {
+        startGame(request, response);
+    });
+    server.Post("/api/quit", [this](const httplib::Request&, httplib::Response& response) {
+        sendJson(response, 200, "{\"phase\":\"closed\"}");
+        server.stop();
+    });
+
+    const auto requireHuman = [](const Game& game) {
+        if (!game.players()[static_cast<std::size_t>(game.currentPlayer())].human) {
+            throw std::logic_error("It is not your turn.");
+        }
+    };
+    addMove("/api/roll", [requireHuman](const httplib::Request&, Game& game) {
+        requireHuman(game);
+        game.roll();
+    });
+    addMove("/api/decide", [requireHuman](const httplib::Request& request, Game& game) {
+        requireHuman(game);
+        const std::string choice = request.get_param_value("choice");
+        if (choice != "yes" && choice != "no") {
+            throw std::invalid_argument("The choice must be yes or no.");
+        }
+        game.decide(choice == "yes");
+    });
+    addMove("/api/cpu", [](const httplib::Request&, Game& game) { game.playCpuTurn(); });
+}
+
+void WebServer::Impl::addMove(const std::string& path, std::function<void(const httplib::Request&, Game&)> move) {
+    server.Post(path, [this, move = std::move(move)](const httplib::Request& request, httplib::Response& response) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        // A double click or a second tab sends an old version. Reply with the
+        // current state instead of moving twice.
+        if (parseNumber<long>(request.get_param_value("version")) != session.version()) {
+            sendJson(response, 409, session.json());
+            return;
+        }
+        try {
+            session.apply([&](Game& game) { move(request, game); });
+            sendJson(response, 200, session.json());
+        } catch (const std::logic_error& error) {
+            sendError(response, 400, error.what());
+        }
+    });
+}
+
+void WebServer::Impl::startGame(const httplib::Request& request, httplib::Response& response) {
+    const std::lock_guard<std::mutex> lock(mutex);
+    const std::string mode = request.get_param_value("mode");
+    const auto rounds = parseNumber<int>(request.get_param_value("rounds"));
+    if ((mode != "play" && mode != "watch") || !rounds) {
+        sendError(response, 400, "Choose a game type and a whole number of rounds.");
+        return;
+    }
+    try {
+        session.start(quickConfig(mode == "play", *rounds), seed ? *seed : std::random_device{}());
+        sendJson(response, 200, session.json());
+    } catch (const std::invalid_argument& error) {
+        sendError(response, 400, error.what());
+    }
+}
+
+WebServer::WebServer(Logger logger, std::optional<std::uint32_t> seed)
+    : impl_(std::make_unique<Impl>(std::move(logger), seed)) {
+    impl_->addRoutes();
+}
+
+WebServer::~WebServer() = default;
+
+std::optional<int> WebServer::bind(int port) {
+    if (port == 0) {
+        impl_->port = impl_->server.bind_to_any_port(address);
+        if (impl_->port <= 0) {
+            return std::nullopt;
+        }
+    } else {
+        if (!impl_->server.bind_to_port(address, port)) {
+            return std::nullopt;
+        }
+        impl_->port = port;
+    }
+    return impl_->port;
+}
+
+void WebServer::run() { impl_->server.listen_after_bind(); }
+
+void WebServer::stop() { impl_->server.stop(); }
+
+}  // namespace florin

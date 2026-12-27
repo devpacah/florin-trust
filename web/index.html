@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Florin Trust</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Florin Trust</h1>
+    <p id="round" class="round"></p>
+    <nav>
+      <label>Speed
+        <select id="speed">
+          <option value="1400">Slow</option>
+          <option value="700" selected>Normal</option>
+          <option value="120">Fast</option>
+        </select>
+      </label>
+      <button id="pause" type="button">Pause</button>
+      <button id="open-rules" type="button">Rules</button>
+      <button id="open-menu" type="button">Menu</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="board" class="board" aria-label="Game board">
+      <div class="centre">
+        <div class="dice" id="dice" role="img" aria-label="Dice"></div>
+        <p id="message" class="message" aria-live="polite"></p>
+        <div id="actions" class="actions"></div>
+        <div id="card" class="card" hidden></div>
+      </div>
+    </section>
+
+    <aside>
+      <section aria-label="Players"><ul id="players" class="players"></ul></section>
+      <section class="history" aria-label="History">
+        <h2>History</h2>
+        <ol id="log" tabindex="0"></ol>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="menu" aria-labelledby="menu-title">
+    <form id="new-game">
+      <h2 id="menu-title">New game</h2>
+      <fieldset>
+        <legend>Game</legend>
+        <label class="choice"><input type="radio" name="mode" value="play" checked> <span><b>Play</b> against three computer players</span></label>
+        <label class="choice"><input type="radio" name="mode" value="watch"> <span><b>Watch</b> four computer players</span></label>
+      </fieldset>
+      <label class="field">Rounds
+        <input id="rounds" name="rounds" type="number" min="2" max="1000" step="1" value="50" required>
+      </label>
+      <p id="menu-error" class="error" role="alert"></p>
+      <div class="buttons">
+        <button class="primary" type="submit">Start game</button>
+        <button id="close-menu" type="button">Back to game</button>
+        <button id="quit" type="button" class="quiet">Quit</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rules" aria-labelledby="rules-title">
+    <h2 id="rules-title">Rules</h2>
+    <ul>
+      <li>Everyone starts with 100 florins. Roll two dice and move that many squares.</li>
+      <li>Passing or landing on the start pays 20 florins.</li>
+      <li>Land on a free property to buy it. Land on it again to build a house, then a hotel.</li>
+      <li>Land on another player's house or hotel and you pay rent. Empty properties charge nothing.</li>
+      <li>If you cannot pay the rent, you are bankrupt and your properties become free.</li>
+      <li>The last player left wins. If the rounds run out first, the most cash wins.</li>
+    </ul>
+    <table>
+      <thead><tr><th>Property</th><th>Price</th><th>House</th><th>Hotel</th><th>Rent, house</th><th>Rent, hotel</th></tr></thead>
+      <tbody>
+        <tr><th>Economy</th><td>6</td><td>3</td><td>3</td><td>2</td><td>4</td></tr>
+        <tr><th>Standard</th><td>10</td><td>5</td><td>5</td><td>4</td><td>8</td></tr>
+        <tr><th>Luxury</th><td>20</td><td>10</td><td>10</td><td>7</td><td>14</td></tr>
+      </tbody>
+    </table>
+    <div class="buttons"><button id="close-rules" type="button" class="primary">Close</button></div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

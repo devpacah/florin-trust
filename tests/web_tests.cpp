@@ -1,0 +1,140 @@
+#include <doctest.h>
+#include <httplib.h>
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <thread>
+
+#include "json.h"
+#include "web_server.h"
+
+using namespace florin;
+
+namespace {
+
+// A real server on a free port, stopped at the end of the test.
+struct Running {
+    explicit Running(Logger logger = Logger{}) : server(std::move(logger), 5) {
+        port = server.bind(0).value_or(0);
+        REQUIRE(port > 0);
+        thread = std::thread([this] { server.run(); });
+    }
+    ~Running() {
+        server.stop();
+        thread.join();
+    }
+    httplib::Result post(const std::string& path, const httplib::Params& params) {
+        httplib::Client client("127.0.0.1", port);
+        return client.Post(path, httplib::Headers{{"X-Florin-Trust", "1"}}, params);
+    }
+    WebServer server;
+    int port = 0;
+    std::thread thread;
+};
+
+bool contains(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+
+std::string versionOf(const std::string& body) {
+    const std::string key = "\"version\":";
+    const std::size_t start = body.find(key) + key.size();
+    return body.substr(start, body.find(',', start) - start);
+}
+
+}  // namespace
+
+TEST_SUITE_BEGIN("web");
+
+TEST_CASE("Text is escaped for JSON") {
+    CHECK(jsonString("a\"b\\c\n") == "\"a\\\"b\\\\c\\u000a\"");
+}
+
+TEST_CASE("The page and its files are served") {
+    Running app;
+    httplib::Client client("127.0.0.1", app.port);
+    for (const char* path : {"/", "/style.css", "/app.js", "/api/state"}) {
+        CAPTURE(path);
+        const auto response = client.Get(path);
+        REQUIRE(response);
+        CHECK(response->status == 200);
+        CHECK_FALSE(response->body.empty());
+    }
+}
+
+TEST_CASE("Requests from other sites are refused") {
+    Running app;
+    httplib::Client client("127.0.0.1", app.port);
+    const auto noHeader = client.Post("/api/new", httplib::Params{{"mode", "play"}, {"rounds", "10"}});
+    REQUIRE(noHeader);
+    CHECK(noHeader->status == 403);
+    const auto otherHost = client.Get("/api/state", httplib::Headers{{"Host", "example.com"}});
+    REQUIRE(otherHost);
+    CHECK(otherHost->status == 403);
+}
+
+// BUG-12.
+TEST_CASE("The number of rounds must be a whole number from 2 to 1000") {
+    Running app;
+    for (const char* rounds : {"", "1", "1001", "-5", "2.9", "3abc", "3 9", "99999999999"}) {
+        CAPTURE(rounds);
+        const auto response = app.post("/api/new", {{"mode", "play"}, {"rounds", rounds}});
+        REQUIRE(response);
+        CHECK(response->status == 400);
+    }
+    for (const char* rounds : {"2", "1000"}) {
+        const auto response = app.post("/api/new", {{"mode", "play"}, {"rounds", rounds}});
+        REQUIRE(response);
+        CHECK(response->status == 200);
+    }
+}
+
+TEST_CASE("A repeated click does not move twice") {
+    Running app;
+    const auto started = app.post("/api/new", {{"mode", "watch"}, {"rounds", "10"}});
+    REQUIRE(started);
+    const std::string version = versionOf(started->body);
+    const auto first = app.post("/api/cpu", {{"version", version}});
+    REQUIRE(first);
+    CHECK(first->status == 200);
+    const auto repeated = app.post("/api/cpu", {{"version", version}});
+    REQUIRE(repeated);
+    CHECK(repeated->status == 409);
+    CHECK(repeated->body == first->body);
+    const auto notHuman = app.post("/api/roll", {{"version", versionOf(first->body)}});
+    REQUIRE(notHuman);
+    CHECK(notHuman->status == 400);
+}
+
+// BUG-13: every event is in the log exactly once.
+TEST_CASE("A whole game over HTTP is written to the log") {
+    const std::string path = "florin-test.log";
+    {
+        Running app{Logger(path)};
+        auto response = app.post("/api/new", {{"mode", "watch"}, {"rounds", "3"}});
+        REQUIRE(response);
+        while (!contains(response->body, "\"phase\":\"over\"")) {
+            response = app.post("/api/cpu", {{"version", versionOf(response->body)}});
+            REQUIRE(response);
+            REQUIRE(response->status == 200);
+        }
+    }
+    std::stringstream text;
+    text << std::ifstream(path).rdbuf();
+    std::remove(path.c_str());
+    int moves = 0;
+    int rounds = 0;
+    for (std::string line; std::getline(text, line);) {
+        moves += contains(line, "and moved to") ? 1 : 0;
+        rounds += line.rfind("Round ", 0) == 0 ? 1 : 0;
+    }
+    CHECK(rounds == 3);
+    CHECK(moves == 12);
+    CHECK(contains(text.str(), "The last round is over."));
+}
+
+// BUG-10.
+TEST_CASE("A log that cannot be written is reported") {
+    CHECK_FALSE(Logger("no-such-folder/x/y.log").ready());
+}
+
+TEST_SUITE_END();

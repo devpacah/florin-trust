@@ -1,0 +1,13 @@
+# Turns the files in web/ into C++ byte arrays.
+set(content "#include \"web_files.h\"\n\nnamespace florin {\n")
+foreach(entry "index.html|indexHtml" "style.css|styleCss" "app.js|appJs")
+  string(REPLACE "|" ";" parts "${entry}")
+  list(GET parts 0 file)
+  list(GET parts 1 name)
+  file(READ "${WEB_DIR}/${file}" hex HEX)
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
+  string(APPEND content "static const unsigned char ${name}Bytes[] = {${bytes}};\n")
+  string(APPEND content "std::string ${name}() { return std::string(reinterpret_cast<const char*>(${name}Bytes), sizeof(${name}Bytes)); }\n")
+endforeach()
+string(APPEND content "}  // namespace florin\n")
+file(WRITE "${OUTPUT}" "${content}")
